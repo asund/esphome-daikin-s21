@@ -45,6 +45,9 @@ from .. import (
 DaikinS21Sensor = daikin_s21_ns.class_("DaikinS21Sensor", cg.PollingComponent)
 
 CONF_COIL_TEMP = "coil_temperature"
+CONF_DISCHARGE_TEMP = "discharge_temperature"
+CONF_EEV_OPENING = "eev_opening"
+CONF_OUTDOOR_EXCHANGER_TEMP = "outdoor_exchanger_temperature"
 CONF_COMPRESSOR_FREQUENCY = "compressor_frequency"
 CONF_ENERGY_COOLING = "energy_cooling"
 CONF_ENERGY_HEATING = "energy_heating"
@@ -78,6 +81,13 @@ CONFIG_SCHEMA = (
     .extend({
         cv.Optional(CONF_UPDATE_INTERVAL): validate_interval,
         cv.Optional(CONF_COIL_TEMP): TEMPERATURE_SENSOR_SCHEMA,
+        cv.Optional(CONF_DISCHARGE_TEMP): TEMPERATURE_SENSOR_SCHEMA,
+        cv.Optional(CONF_EEV_OPENING): sensor.sensor_schema(
+            icon="mdi:valve",
+            accuracy_decimals=0,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
+        cv.Optional(CONF_OUTDOOR_EXCHANGER_TEMP): TEMPERATURE_SENSOR_SCHEMA,
         cv.Optional(CONF_COMPRESSOR_FREQUENCY): sensor.sensor_schema(
             unit_of_measurement=UNIT_HERTZ,
             icon="mdi:pump",
@@ -142,6 +152,9 @@ async def to_code(config):
     await cg.register_parented(var, config[CONF_S21_ID])
     sensors = sensor.sub_sensors(config)
     await sensors(CONF_COIL_TEMP, var.set_temp_coil_sensor)
+    await sensors(CONF_DISCHARGE_TEMP, var.set_temp_discharge_sensor)
+    await sensors(CONF_EEV_OPENING, var.set_eev_opening_sensor)
+    await sensors(CONF_OUTDOOR_EXCHANGER_TEMP, var.set_temp_outdoor_exchanger_sensor)
     await sensors(CONF_COMPRESSOR_FREQUENCY, var.set_compressor_frequency_sensor)
     await sensors(CONF_DEMAND, var.set_demand_sensor)
     await sensors(CONF_ENERGY, var.set_energy_sensor)

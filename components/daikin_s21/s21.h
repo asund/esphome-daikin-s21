@@ -55,6 +55,9 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   auto get_temp_target() const { return this->temp_target; }
   auto get_temp_outside() const { return this->temp_outside; }
   auto get_temp_coil() const { return this->temp_coil; }
+  auto get_temp_discharge() const { return static_cast<float>(this->temp_discharge_raw) * 0.5F; }  // FX00, 0.5C/bit
+  auto get_temp_outdoor_exchanger() const { return (static_cast<float>(this->temp_outdoor_exchanger_raw) - 0x40) * 0.5F; }  // FX10
+  auto get_eev_opening() const { return this->eev_opening; }  // FX70, pulses
   auto get_fan_rpm_setpoint() const { return this->fan_rpm_setpoint; }
   auto get_fan_rpm() const { return this->fan_rpm; }
   auto get_swing_vertical_angle_setpoint() const { return static_cast<float>(this->vertical_angle_setpoint) / this->angle_scale; }
@@ -114,6 +117,9 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   void handle_env_vertical_swing_angle(std::span<const uint8_t> payload);
   void handle_env_target_temperature(std::span<const uint8_t> payload);
   void handle_env_outside_temperature(std::span<const uint8_t> payload);
+  void handle_env_discharge_temperature(std::span<const uint8_t> payload);
+  void handle_env_outdoor_exchanger_temperature(std::span<const uint8_t> payload);
+  void handle_env_eev_opening(std::span<const uint8_t> payload);
   void handle_env_indoor_frequency_command_signal(std::span<const uint8_t> payload);
   void handle_env_compressor_frequency(std::span<const uint8_t> payload);
   void handle_env_indoor_humidity(std::span<const uint8_t> payload);
@@ -204,6 +210,9 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   DaikinC10 temp_target{};
   DaikinC10 temp_outside{};
   DaikinC10 temp_coil{};
+  uint8_t temp_discharge_raw{};          // FX00, 0.5C per bit
+  int16_t temp_outdoor_exchanger_raw{};  // FX10, (raw - 0x40) / 2 C
+  uint16_t eev_opening{};                // FX70, pulses
   uint16_t fan_rpm_setpoint{};  // not supported
   uint16_t fan_rpm{};
   uint16_t compressor_hz{};

@@ -394,20 +394,39 @@ sensor:
       name: Energy Consumption Heating
       filters:
         - delta: 0.0
+    # Protocol Version 3:
+    discharge_temperature:
+      name: Discharge Pipe Temperature
+      device_id: daikin_outdoor
+      filters:
+        - delta: 0.0
+    outdoor_exchanger_temperature:
+      name: Outdoor Exchanger Temperature
+      device_id: daikin_outdoor
+      filters:
+        - delta: 0.0
+    eev_opening:
+      name: EEV Opening
+      device_id: daikin_outdoor
+      filters:
+        - delta: 0.0
 ```
 
 * **update_interval** (*Optional*, Time): Sensor publishing rate, limits publishing over the network to an interval. To make this reporting more responsive, the user can set this value to `never` and every reading from the unit will be published. To reduce spam when doing this you can configure a delta filter on your sensors and only changes will be published over the network. Set to `never` for free run mode and publish every sensor on a polling interval (~3s), unchanged or uninteresting. Defaults to `never`.
 * **coil_temperature** (*Optional*, Sensor): The temperature reading of the liquid coil of the indoor unit. Values will be roughly the same on all active indoor units (though they are independent measurements) so this is a good candidate to consider as shared on all indoor units.
 * **compressor_frequency** (*Optional*, Sensor): The frequency of the compressor of the outdoor unit in Hz. You could convert this to RPM if you choose, see the example configuration. Shared on all indoor units.
 * **demand** (*Optional*, Sensor): Unitless demand signal from the indoor unit to the outdoor unit from 0-15. This is an indication of the pull of the indoor unit and used to determine the overall compressor frequency to meet that demand. I find this nice to view as a percentage, see the example.
+* **discharge_temperature** (*Optional*, Sensor): The compressor discharge pipe temperature in °C, the hot-gas temperature at the compressor outlet (service manual thermistor Td). Resolution is 0.5 °C. Shared on all indoor units. Supported on some v3+ units.
 * **energy** (*Optional*, Sensor): Total energy consumption of indoor units, in kWh. Shared on all indoor units. Supported on some v2+ units.
 * **energy_cooling** (*Optional*, Sensor): Total unit energy consumption in cooling modes in kWh. Supported on some v3.20+ units.
 * **energy_heating** (*Optional*, Sensor): Total unit energy consumption in heating modes in kWh. Supported on some v3.20+ units.
+* **eev_opening** (*Optional*, Sensor): The electronic expansion valve (EEV) stepper position in pulses, 0-400. It rests at 400 while the compressor is stopped and pre-positions there before a compressor start, then settles to the working point for the current mode. Shared on all indoor units. Supported on some v3+ units.
 * **fan_speed** (*Optional*, Sensor): Blower fan speed in RPM.
 * **humidity** (*Optional*, Sensor): Relative humidity reading in %. Can report a consistent 50% or 0% if not present. Not supported on all units.
 * **ir_counter** (*Optional*, Sensor): A value that increments when the IR remote is used. Supported on some v2+ units.
 * **inside_temperature** (*Optional*, Sensor): The ambient temperature measured at the indoor unit air return.
 * **outdoor_capacity** (*Optional*, Sensor): Outdoor unit capacity in indoor units. Static value, so not very interesting. Shared on all indoor units. Supported on some v2+ units.
+* **outdoor_exchanger_temperature** (*Optional*, Sensor): The outdoor heat exchanger (coil) temperature in °C (service manual thermistor Tm). It converges to the ambient temperature when the compressor is off, and tracks evaporator or condenser duty while running. Not the same sensor as outside_temperature, which is the ambient air reading. Shared on all indoor units. Supported on some v3+ units.
 * **outside_temperature** (*Optional*, Sensor): The ambient temperature measured at the outdoor compressor. Shared on all indoor units.
 * **power** (*Optional*, Sensor): The instantaneous power draw of the unit in W. If you have a multihead system, sampling jitter may result in incorrect results when summed into energy consumption. Use as a rough indicator only and prefer the real energy consumption sensors for your dashboard. Supported on some v3.20+ units.
 * **setpoint_temperature** (*Optional*, Sensor): The setpoint temperature after taking any Climate provided offsets into account. This is the equivalent of the IR remote setpoint.
