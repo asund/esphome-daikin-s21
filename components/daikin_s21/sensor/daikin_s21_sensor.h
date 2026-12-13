@@ -48,6 +48,18 @@ class DaikinS21Sensor final : public PollingComponent,
     this->temp_coil_sensor_ = sensor;
     this->get_parent()->request_readout(ReadoutTemperatureLiquid);
   }
+  void set_temp_discharge_sensor(sensor::Sensor * const sensor) {
+    this->temp_discharge_sensor_ = sensor;
+    this->get_parent()->request_readout(ReadoutDischargeTemperature);
+  }
+  void set_temp_outdoor_exchanger_sensor(sensor::Sensor * const sensor) {
+    this->temp_outdoor_exchanger_sensor_ = sensor;
+    this->get_parent()->request_readout(ReadoutOutdoorExchangerTemperature);
+  }
+  void set_eev_opening_sensor(sensor::Sensor * const sensor) {
+    this->eev_opening_sensor_ = sensor;
+    this->get_parent()->request_readout(ReadoutEevOpening);
+  }
   void set_fan_speed_sensor(sensor::Sensor * const sensor) {
     this->fan_speed_sensor_ = sensor;
     this->get_parent()->request_readout(ReadoutFanSpeed);
@@ -92,6 +104,9 @@ class DaikinS21Sensor final : public PollingComponent,
   sensor::Sensor *temp_target_sensor_{};
   sensor::Sensor *temp_outside_sensor_{};
   sensor::Sensor *temp_coil_sensor_{};
+  sensor::Sensor *temp_discharge_sensor_{};
+  sensor::Sensor *temp_outdoor_exchanger_sensor_{};
+  sensor::Sensor *eev_opening_sensor_{};
   sensor::Sensor *fan_speed_sensor_{};
   sensor::Sensor *swing_vertical_angle_sensor_{};
   sensor::Sensor *compressor_frequency_sensor_{};

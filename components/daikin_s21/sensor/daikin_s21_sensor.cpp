@@ -52,6 +52,9 @@ void DaikinS21Sensor::dump_config() {
   LOG_SENSOR("", "Temperature Target", this->temp_target_sensor_);
   LOG_SENSOR("", "Temperature Outside", this->temp_outside_sensor_);
   LOG_SENSOR("", "Temperature Coil", this->temp_coil_sensor_);
+  LOG_SENSOR("", "Temperature Discharge", this->temp_discharge_sensor_);
+  LOG_SENSOR("", "Temperature Outdoor Exchanger", this->temp_outdoor_exchanger_sensor_);
+  LOG_SENSOR("", "EEV Opening", this->eev_opening_sensor_);
   LOG_SENSOR("", "Fan Speed", this->fan_speed_sensor_);
   LOG_SENSOR("", "Swing Vertical Angle", this->swing_vertical_angle_sensor_);
   LOG_SENSOR("", "Compressor Frequency", this->compressor_frequency_sensor_);
@@ -122,6 +125,15 @@ void DaikinS21Sensor::publish_sensors() {
   }
   if (this->outdoor_capacity_sensor_ != nullptr) {
     this->outdoor_capacity_sensor_->publish_state(this->get_parent()->get_outdoor_capacity());
+  }
+  if (this->temp_discharge_sensor_ != nullptr) {
+    this->temp_discharge_sensor_->publish_state(this->get_parent()->get_temp_discharge());
+  }
+  if (this->temp_outdoor_exchanger_sensor_ != nullptr) {
+    this->temp_outdoor_exchanger_sensor_->publish_state(this->get_parent()->get_temp_outdoor_exchanger());
+  }
+  if (this->eev_opening_sensor_ != nullptr) {
+    this->eev_opening_sensor_->publish_state(this->get_parent()->get_eev_opening());
   }
 }
 
