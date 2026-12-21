@@ -278,14 +278,14 @@ constexpr DaikinQueryParams supported_queries[] = {
   // {"FU35", 0U, Protocol340, true, 32}, // indoor production information
   // {"FU45", 0U, Protocol340, true, 32}, // outdoor production information
   // {"FV", 0U, Protocol3, false, 0}, // unknown
-  // {"FX00", 0U, Protocol3, false, 2}, // unknown
-  // {"FX10", 0U, Protocol3, false, 2}, // unknown
+  {"FX00", ReadoutDischargeTemperature, Protocol3, false, 2, &DaikinS21::handle_env_discharge_temperature},
+  {"FX10", ReadoutOutdoorExchangerTemperature, Protocol3, false, 2, &DaikinS21::handle_env_outdoor_exchanger_temperature},
   // {"FX20", 0U, Protocol3, false, 4}, // unknown
   // {"FX30", 0U, Protocol3, false, 2}, // unknown
   // {"FX40", 0U, Protocol3, false, 2}, // unknown
   // {"FX50", 0U, Protocol3, false, 2}, // unknown
   {"FX60", ReadoutUnitPower, Protocol320, false, 4, &DaikinS21::handle_state_unit_power},
-  // {"FX70", 0U, Protocol3, false, 4}, // unknown
+  {"FX70", ReadoutEevOpening, Protocol3, false, 4, &DaikinS21::handle_env_eev_opening},
   // {"FX80", 0U, Protocol3, false, 4}, // unknown
   // {"FX90", 0U, Protocol3, false, 4}, // unknown
   // {"FXA0", 0U, Protocol3, false, 4}, // unknown
@@ -1753,6 +1753,21 @@ void DaikinS21::handle_env_target_temperature(const std::span<const uint8_t> pay
 
 void DaikinS21::handle_env_outside_temperature(const std::span<const uint8_t> payload) {
   this->temp_outside = bytes_to_num(payload);
+}
+
+void DaikinS21::handle_env_discharge_temperature(const std::span<const uint8_t> payload) {
+  // FX00: compressor discharge pipe temperature (Td), 0.5C per bit, hex payload
+  this->temp_discharge_raw = bytes_to_num(payload, 16);
+}
+
+void DaikinS21::handle_env_outdoor_exchanger_temperature(const std::span<const uint8_t> payload) {
+  // FX10: outdoor heat exchanger thermistor (Tm), hex payload, decoded as (raw - 0x40) / 2
+  this->temp_outdoor_exchanger_raw = bytes_to_num(payload, 16);
+}
+
+void DaikinS21::handle_env_eev_opening(const std::span<const uint8_t> payload) {
+  // FX70: electronic expansion valve opening, in pulses, hex payload
+  this->eev_opening = bytes_to_num(payload, 16);
 }
 
 void DaikinS21::handle_env_indoor_frequency_command_signal(const std::span<const uint8_t> payload) {

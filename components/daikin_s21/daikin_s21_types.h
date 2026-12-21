@@ -385,6 +385,9 @@ enum ReadoutRequest : uint8_t {
   ReadoutOutdoorCapacity,
   ReadoutEnergyConsumptionClimateModes,
   ReadoutUnitPower,
+  ReadoutDischargeTemperature,
+  ReadoutOutdoorExchangerTemperature,
+  ReadoutEevOpening,
   // select
   ReadoutVerticalSwingMode,
   // multiple components
