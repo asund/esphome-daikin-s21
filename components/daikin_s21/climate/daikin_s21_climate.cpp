@@ -40,10 +40,9 @@ DaikinC10 DaikinSetpointMode::load_target() {
 }
 
 void DaikinS21Climate::setup() {
-  const uint32_t h = this->get_object_id_hash();
-  this->setpoint_params.heat_cool.target_pref = global_preferences->make_preference<int16_t>(h + 1);
-  this->setpoint_params.cool.target_pref = global_preferences->make_preference<int16_t>(h + 2);
-  this->setpoint_params.heat.target_pref = global_preferences->make_preference<int16_t>(h + 3);
+  this->setpoint_params.heat_cool.target_pref = global_preferences->make_preference<int16_t>(fnv1_hash("daikin_s21_climate_heat_cool"));
+  this->setpoint_params.cool.target_pref = global_preferences->make_preference<int16_t>(fnv1_hash("daikin_s21_climate_cool"));
+  this->setpoint_params.heat.target_pref = global_preferences->make_preference<int16_t>(fnv1_hash("daikin_s21_climate_heat"));
   // populate default traits
   this->traits_.add_feature_flags(climate::CLIMATE_SUPPORTS_CURRENT_TEMPERATURE | climate::CLIMATE_SUPPORTS_ACTION);
   this->traits_.set_visual_min_temperature(std::min({this->setpoint_params.heat_cool.min, this->setpoint_params.cool.min, this->setpoint_params.heat.min}).f_degc());  // will be overridden in get_traits()

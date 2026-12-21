@@ -14,6 +14,7 @@ A big thanks to:
 
 A short changelog of sorts, I'll keep things here where a user might encounter breaking or significant changes, including configuration updates.
 
+* Change climate preferences hash to a unique string. Your stored setpoints will be lost on first upgrade.
 * Minimum ESPHome version bump to 2026.11.0 as it has a small breaking change.
 * Remove `system_defrost` binary sensor. This just shadows the unit state provided `defrost` sensor. Use it instead.
 * Minimum ESPHome version bump to 2026.10.0 to make use of improved subcomponent codegen helpers. Update ESPHome if you get new errors during configuration.
