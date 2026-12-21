@@ -407,7 +407,6 @@ sensor:
         - delta: 0.0
     eev_opening:
       name: EEV Opening
-      device_id: daikin_outdoor
       filters:
         - delta: 0.0
 ```
@@ -420,7 +419,7 @@ sensor:
 * **energy** (*Optional*, Sensor): Total energy consumption of indoor units, in kWh. Shared on all indoor units. Supported on some v2+ units.
 * **energy_cooling** (*Optional*, Sensor): Total unit energy consumption in cooling modes in kWh. Supported on some v3.20+ units.
 * **energy_heating** (*Optional*, Sensor): Total unit energy consumption in heating modes in kWh. Supported on some v3.20+ units.
-* **eev_opening** (*Optional*, Sensor): The electronic expansion valve (EEV) stepper position in pulses, 0-400. It rests at 400 while the compressor is stopped and pre-positions there before a compressor start, then settles to the working point for the current mode. Shared on all indoor units. Supported on some v3+ units.
+* **eev_opening** (*Optional*, Sensor): The electronic expansion valve (EEV) stepper position in pulses, 0-400. It rests at 400 while the compressor is stopped and pre-positions there before a compressor start, then settles to the working point for the current mode. Supported on some v3+ units.
 * **fan_speed** (*Optional*, Sensor): Blower fan speed in RPM.
 * **humidity** (*Optional*, Sensor): Relative humidity reading in %. Can report a consistent 50% or 0% if not present. Not supported on all units.
 * **ir_counter** (*Optional*, Sensor): A value that increments when the IR remote is used. Supported on some v2+ units.

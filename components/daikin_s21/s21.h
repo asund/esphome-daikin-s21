@@ -211,7 +211,7 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   DaikinC10 temp_outside{};
   DaikinC10 temp_coil{};
   uint8_t temp_discharge_raw{};          // FX00, 0.5C per bit
-  int16_t temp_outdoor_exchanger_raw{};  // FX10, (raw - 0x40) / 2 C
+  uint8_t temp_outdoor_exchanger_raw{};  // FX10, (raw - 0x40) / 2 C
   uint16_t eev_opening{};                // FX70, pulses
   uint16_t fan_rpm_setpoint{};  // not supported
   uint16_t fan_rpm{};
