@@ -234,7 +234,7 @@ auto bytes_to_num(std::span<const uint8_t> bytes, const int base = 10) {
   static_assert(sizeof(unsigned long) >= sizeof(uint32_t));
   std::array<char, 8+1> buffer{};
   std::ranges::reverse_copy(bytes, buffer.begin());
-  return std::strtoul(buffer.data(), nullptr, base);
+  return std::strtoul(buffer.data(), nullptr, base);  // strtoul rules are better for us than std::from_chars -- leading 0, leading +, etc.
 }
 
 constexpr uint8_t STX{2};
@@ -1753,6 +1753,12 @@ void DaikinS21::handle_env_target_temperature(const std::span<const uint8_t> pay
 
 void DaikinS21::handle_env_outside_temperature(const std::span<const uint8_t> payload) {
   this->temp_outside = bytes_to_num(payload);
+  // fixup for daikin formatting bug, see issue #217 or https://codeberg.org/RevK/ESP32-Faikout/issues/1127
+  // "5.0-" means -1.5C, with the second character underflowing the ascii value when negative
+  // thought to be specific to this command for now so no generalized fix in bytes_to_num
+  if ((this->temp_outside == 0) && (payload[3] == '-') && (payload[1] < '0') && (payload[1] >= ('0' - 9))) {
+    this->temp_outside = ((payload[1] - '0') * 10) + (payload[0] - '0');
+  }
 }
 
 void DaikinS21::handle_env_discharge_temperature(const std::span<const uint8_t> payload) {
