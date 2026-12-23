@@ -175,6 +175,24 @@ static constexpr std::array<uint8_t, DaikinVerticalSwingModeCount> vertical_swin
 }};
 constexpr auto s21_to_vertical_swing_mode = encoding_to_enum<DaikinVerticalSwingMode, vertical_swing_mode_encodings>;
 
+/**
+ * Indoor units that acknowledge the vertical setpoint command (DR) without acting on it: they have no
+ * vane presets to write, so their fixed positions can only be reached by swinging the louvre and stopping
+ * it at the configured angle. Keyed on the model code read from FC (modelV2) and the protocol version, the
+ * only identifiers every unit reports -- FU05 (model name) reads empty on these units.
+ *
+ * Add entries as units are reported. Replace this list with a protocol capability flag if one is ever
+ * identified for vane preset support.
+ */
+struct VaneSetpointUnsupportedUnit {
+  DaikinModel model;        /**< Model code reported for FC. */
+  ProtocolVersion protocol; /**< Protocol version the unit reports. */
+};
+static constexpr std::array vane_setpoint_unsupported_units{
+  VaneSetpointUnsupportedUnit{0x1AAE, Protocol340},  // FTXM35B2V1B
+  VaneSetpointUnsupportedUnit{0x1348, Protocol340},  // FTXM12WVJU9
+};
+
 constexpr bool is_vertical_setpoint(const DaikinVerticalSwingMode mode) {
   return (mode >= DaikinVerticalSwingTop) && (mode <= DaikinVerticalSwingBottom);
 }
@@ -611,6 +629,10 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
     this->louvres.mode = swing;
     // handle the request
     if ((swing == DaikinVerticalSwingOff) || (swing == DaikinVerticalSwingOn)) {
+      // A binary selection has no fixed position to reach: end a running emulated seek first. Its stop rule
+      // would otherwise stop a continuous swing at the previously requested angle, and the fast sampling
+      // would keep running until the timeout.
+      this->louvre_terminate();
       // binary setting, delegate to the regular swing mode command
       apply_vertical_swing_mode(swing, climate_swing);
       this->set_swing_mode(climate_swing);
@@ -623,7 +645,13 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
         this->louvres.angle_setpoint_query = angle_setpoint_query.enabled;
       }
       angle_query.enabled = true;
-      if (this->louvres.command_support) {
+      // A unit that acknowledges the command without acting on it cannot be recognised from the command
+      // itself, so known ones are listed by model and protocol: reach their positions by emulation instead.
+      if ((this->louvres.command_support_disabled == false) && this->is_known_unit_without_vane_setpoints()) {
+        this->louvres.command_support_disabled = true;
+        this->louvres.command_support = false;
+      }
+      if (this->louvres.command_support && (this->louvres.command_support_disabled == false)) {
         // command mode also uses the angle setpoint query
         angle_setpoint_query.enabled = true;
         // use of vertical swing mode command will clear basic swing mode
@@ -638,23 +666,58 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
           this->swing_humidity.set_confirm_ms(this->get_cycle_interval_ms());
         }
         // apply the vertical swing mode via command
+        this->louvres.command_ms = App.get_loop_component_start_time();
         this->vertical_swing.stage(swing);
         this->trigger_cycle();
         this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::CommandTimeoutMs;
       } else {
-        // pick a setpoint, enable vertical swing and wait for it to converge
-        this->louvres.pause_setpoint = this->angle_setpoints.get(this->action_reported)[swing - DaikinVerticalSwingTop];  // use the last active action
-        apply_vertical_swing_mode(DaikinVerticalSwingOn, climate_swing);  // preserve existing horizontal setting
-        ESP_LOGD(TAG, "Vertical setpoint control set to %" PRId16 "°", this->louvres.pause_setpoint);
-        this->set_swing_mode(climate_swing);
-        this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::PauseTimeoutMs;
+        // no setpoint command support, emulate the setpoint by swinging and stopping at the configured angle
+        this->louvre_start_pause_seek();
       }
       this->louvres.enabled = true;
     } else {  // TODO future support for comfort mode
       // unsupported, clear state
       this->louvres.mode = DaikinVerticalSwingOff;
     }
+  } else if ((this->louvres.command_support == false) && (this->louvres.enabled == false) && is_vertical_setpoint(swing)) {
+    // reselected the same emulated setpoint, the louvre may have moved since, seek it again
+    this->louvre_start_pause_seek();
   }
+}
+
+/**
+ * Start an emulated vertical setpoint: swing the louvre and stop it at the configured angle.
+ *
+ * This is how the manufacturer's own remote sets a fixed position on units without a usable setpoint
+ * command, and the only way to reach one over S21. The angles of the current action are used, taken
+ * from the action the unit reports.
+ */
+void DaikinS21::louvre_start_pause_seek() {
+  if (is_vertical_setpoint(this->louvres.mode) == false) {
+    return;
+  }
+  auto climate_swing = this->get_swing_mode();
+  // pick a setpoint, enable vertical swing and wait for it to converge
+  this->louvres.pause_setpoint = this->angle_setpoints.get(this->action_reported)[this->louvres.mode - DaikinVerticalSwingTop];
+  apply_vertical_swing_mode(DaikinVerticalSwingOn, climate_swing);  // preserve existing horizontal setting
+  ESP_LOGD(TAG, "Vertical setpoint control set to %" PRId16 "°", this->louvres.pause_setpoint);
+  this->set_swing_mode(climate_swing);
+  this->louvres.command_ms = App.get_loop_component_start_time();
+  this->louvres.pause_seeking = true;
+  this->louvres.pause_seek_started = false;
+  this->louvres.enabled = true;
+  this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::PauseTimeoutMs;
+}
+
+/**
+ * Is this unit known to have no vane setpoint command?
+ *
+ * @return true when model and protocol version of this unit are listed above.
+ */
+bool DaikinS21::is_known_unit_without_vane_setpoints() const {
+  return std::ranges::find_if(vane_setpoint_unsupported_units, [this](const VaneSetpointUnsupportedUnit &unit) {
+    return (unit.model == this->modelV2) && (unit.protocol == this->protocol_version);
+  }) != vane_setpoint_unsupported_units.end();
 }
 
 /**
@@ -888,7 +951,10 @@ void DaikinS21::handle_serial_result(const SerialResult result) {
 
   // Process result
   const bool is_query = this->current_command.empty();
-  const std::string_view tx_str = is_query ? this->active_query->params.command : this->current_command;
+  // A fast angle poll of an emulated setpoint seek is decoded as its own query: the cycle position stays
+  // untouched so the cycle keeps running in the background and still completes (and can time out).
+  DaikinQueryState *const query = (is_query && this->seek_poll_in_flight) ? &this->get_query(QueryEnvVerticalSwingAngle) : &*this->active_query;
+  const std::string_view tx_str = is_query ? query->params.command : this->current_command;
 
   // Clip off the echoed query when it's echoed back. Most responses have a different leading character so ignore it.
   std::span<const uint8_t> payload{};
@@ -914,31 +980,31 @@ void DaikinS21::handle_serial_result(const SerialResult result) {
       if (is_query) {
         // print changed values
         if ((/*this->debug_protocol ||*/ is_debug) &&  // uncomment to debug all, not just debug_commands
-            (std::ranges::equal(this->active_query->value(), payload) == false)) {
+            (std::ranges::equal(query->value(), payload) == false)) {
           ESP_LOGI(TAG, "%" PRI_SV " changed: %s %s -> %s %s",
-                    PRI_SV_ARGS(this->active_query->params.command),
-                    str_repr(this->active_query->value()).c_str(),
-                    hex_repr(this->active_query->value()).c_str(),
+                    PRI_SV_ARGS(query->params.command),
+                    str_repr(query->value()).c_str(),
+                    hex_repr(query->value()).c_str(),
                     str_repr(payload).c_str(),
                     hex_repr(payload).c_str());
         }
         // decode payload
-        if ((this->active_query->params.response_length != 0) && (payload.size() != this->active_query->params.response_length)) {
-          ESP_LOGW(TAG, "Unexpected payload length for %" PRI_SV " (%s)", PRI_SV_ARGS(this->active_query->params.command), hex_repr(payload).c_str());
-          this->active_query->nak(payload);
+        if ((query->params.response_length != 0) && (payload.size() != query->params.response_length)) {
+          ESP_LOGW(TAG, "Unexpected payload length for %" PRI_SV " (%s)", PRI_SV_ARGS(query->params.command), hex_repr(payload).c_str());
+          query->nak(payload);
         } else {
-          if (this->active_query->params.handler != nullptr) {
-            std::invoke(this->active_query->params.handler, this, payload);
+          if (query->params.handler != nullptr) {
+            std::invoke(query->params.handler, this, payload);
           }
           // save a copy of the payload
-          this->active_query->ack(payload);
+          query->ack(payload);
         }
       }
       break;
 
     case SerialResult::Nak:
       ESP_LOGW(TAG, "NAK for %" PRI_SV, PRI_SV_ARGS(tx_str));
-      if (is_query) {
+      if (is_query && (this->seek_poll_in_flight == false)) {
         this->active_query->nak();
       }
       break;
@@ -949,7 +1015,7 @@ void DaikinS21::handle_serial_result(const SerialResult result) {
         // It's possible some unsupported queries don't respond at all
         // Treat these as NAKs if we've established communication
         // Otherwise, a disconnected or unpowered HVAC unit will quickly cause all queries to fail
-        if (this->ready[ReadyProtocolDetection]) {
+        if (this->ready[ReadyProtocolDetection] && (this->seek_poll_in_flight == false)) {
           this->active_query->nak();
         }
       }
@@ -973,7 +1039,11 @@ void DaikinS21::handle_serial_result(const SerialResult result) {
   this->current_command = {};
   if ((result != SerialResult::Error) && is_query) {
     // if communication established and all queries are disabled we had comms then they were lost
-    if (this->ready[ReadyProtocolDetection] && (std::ranges::count_if(this->queries, DaikinQueryState::IsEnabled) == 0)) {
+    if (this->seek_poll_in_flight) {
+      // our own poll put the cycle aside, resume it where it was
+      this->seek_poll_in_flight = false;
+      this->active_query = (this->cycle_query_index < this->queries.size()) ? (this->queries.begin() + this->cycle_query_index) : this->queries.end();
+    } else if (this->ready[ReadyProtocolDetection] && (std::ranges::count_if(this->queries, DaikinQueryState::IsEnabled) == 0)) {
       // reinitialize in order to prepare for the HVAC unit being reconnected
       this->ready.reset();
       this->reset_queries();
@@ -1086,6 +1156,23 @@ void DaikinS21::handle_serial_idle() {
     return;
   }
 
+  // Emulated setpoint seek: sample the measured angle far more often than the regular cycle
+  // delivers it. The louvre covers several degrees between cycle samples while the target window
+  // is a single step wide, so every other bus slot goes to the angle query while a seek runs.
+  if (this->louvres.pause_seeking && this->louvres.enabled) {
+    this->pause_seek_slot = !this->pause_seek_slot;
+    if (this->pause_seek_slot) {
+      const auto angle_query = std::ranges::find(this->queries, QueryEnvVerticalSwingAngle.command, DaikinQueryState::GetCommand);
+      if (angle_query != this->queries.end()) {
+        this->cycle_query_index = std::distance(this->queries.begin(), this->active_query);
+        this->seek_poll_in_flight = true;
+        this->active_query = angle_query;
+        this->send_frame(angle_query->params.command);
+        return;
+      }
+    }
+  }
+
   // Periodic query cycle
   if (this->active_query < this->queries.end()) {
     this->send_frame(this->active_query->params.command);  // query cycle underway, continue
@@ -1139,8 +1226,11 @@ void DaikinS21::louvre_runtime() {
         ESP_LOGW(TAG, "Vertical setpoint control timeout");
       }
       this->louvre_terminate();
-    } else if (this->louvres.command_support == is_vertical_active(this->get_swing_mode())) {
-      // override vertical control if swing being enabled in command mode or disabled in swing pause mode
+    } else if ((this->louvres.command_support == is_vertical_active(this->get_swing_mode())) &&
+               timestamp_passed(App.get_loop_component_start_time(), this->louvres.command_ms + LouvreState::CommandSettleMs)) {
+      // override vertical control if swing being enabled in command mode or disabled in swing pause mode -- but
+      // not right after a request: what the unit reports in that window is its state from before the request,
+      // not a new user command
       this->louvre_terminate();
     }
     if ((this->louvres.enabled == false) && (this->louvres.command_support == false)) {
@@ -1187,6 +1277,8 @@ void DaikinS21::louvre_runtime() {
 void DaikinS21::louvre_terminate() {
   if (this->louvres.enabled) {
     this->louvres.enabled = false;
+    this->louvres.pause_seeking = false;  // regular query cycle from here on
+    this->louvres.pause_seek_started = false;
     // disable queries if they weren't previously enabled
     if (this->louvres.angle_query == false) {
       this->get_query(QueryEnvVerticalSwingAngle).enabled = false;
@@ -1632,7 +1724,9 @@ void DaikinS21::handle_state_energy_consumption_total(const std::span<const uint
 
 void DaikinS21::handle_state_vertical_swing_mode(const std::span<const uint8_t> payload) {
   this->vertical_swing.active = s21_to_vertical_swing_mode(payload[0]);
-  this->louvres.command_support = true; // TODO move check to initialization
+  if (this->louvres.command_support_disabled == false) {  // the readout answering is not proof the command is acted on
+    this->louvres.command_support = true; // TODO move check to initialization
+  }
   // integrate IR remote driven change to the louvre state machine
   if ((this->louvres.enabled == false) && is_vertical_setpoint(this->vertical_swing.active)) {
     // attempt to capture existing horizontal swing mode, may be too late but best effort when dealing with IR remote
@@ -1738,11 +1832,30 @@ void DaikinS21::handle_env_vertical_swing_angle(const std::span<const uint8_t> p
   this->vertical_angle = bytes_to_num(payload);
   // reduce latency by servicing the swing angle state machine as soon as there's a new measurement
   if (this->louvres.enabled) {
-    if (this->louvres.command_support ?
-        ((std::abs(this->vertical_angle - this->vertical_angle_setpoint) / this->angle_scale) <= LouvreState::CommandTolerance) :
-        (std::abs((this->vertical_angle / this->angle_scale) - this->louvres.pause_setpoint) <= LouvreState::PauseTolerance)) {
-      ESP_LOGD(TAG, "Vertical setpoint control successful, terminating at %" PRId16 "°", this->vertical_angle / this->angle_scale);
-      this->louvre_terminate();
+    if (this->louvres.command_support && (this->louvres.command_support_disabled == false)) {
+      if ((std::abs(this->vertical_angle - this->vertical_angle_setpoint) / this->angle_scale) <= LouvreState::CommandTolerance) {
+        ESP_LOGD(TAG, "Vertical setpoint control successful, terminating at %" PRId16 "°", this->vertical_angle / this->angle_scale);
+        this->louvre_terminate();
+      }
+    } else {
+      // Emulated setpoint: stop the swinging louvre at the closest sample to the configured angle.
+      // Once it moved away again after having been closer than it started, the target was missed and
+      // this sample is the best available -- with the fast sampling that is a fraction of a degree.
+      // Compare in raw sensor counts: the scaled range is a single degree at typical scales, so
+      // rounding to whole degrees here would cost more accuracy than the sampling provides.
+      const int16_t distance = std::abs(this->vertical_angle - (this->louvres.pause_setpoint * this->angle_scale));
+      if (this->louvres.pause_seek_started == false) {
+        this->louvres.pause_seek_reference = distance;
+        this->louvres.pause_seek_best = distance;
+        this->louvres.pause_seek_started = true;
+      }
+      const bool passed_target = (this->louvres.pause_seek_best < this->louvres.pause_seek_reference) && (distance > this->louvres.pause_seek_best);
+      if ((distance <= (LouvreState::SeekTolerance * this->angle_scale)) || passed_target) {
+        ESP_LOGD(TAG, "Vertical setpoint control successful, terminating at %" PRId16 "°", this->vertical_angle / this->angle_scale);
+        this->louvre_terminate();
+      } else if (distance < this->louvres.pause_seek_best) {
+        this->louvres.pause_seek_best = distance;
+      }
     }
   }
 }
