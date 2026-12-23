@@ -292,8 +292,16 @@ struct LouvreState {
   static constexpr uint8_t PauseTolerance{5};
   static constexpr uint32_t CommandTimeoutMs{PauseTimeoutMs / 2};  // TODO hopefully temporary pending user feedback
   static constexpr uint8_t CommandTolerance{2};
+  static constexpr uint32_t CommandSettleMs{5*1000};  /**< Grace period after requesting a vertical position: the unit reports its state from before the request for this long. */
+  static constexpr uint8_t SeekTolerance{1};          /**< Emulated setpoint counts as reached this close (scaled angle units). */
 
   uint32_t timeout_ms{};          /**< Expiry timeout */
+  uint32_t command_ms{};          /**< Timestamp the last vertical swing request was issued. */
+  bool command_support_disabled{};/**< Unit is known to have no vane setpoint command, emulate with swing and pause instead. */
+  bool pause_seeking{};           /**< Emulated setpoint seek is running, sample the measured angle at the fast rate. */
+  bool pause_seek_started{};      /**< First sample of the current seek has been taken. */
+  int16_t pause_seek_reference{}; /**< Distance to the target at the first sample of the current seek. */
+  int16_t pause_seek_best{};      /**< Closest distance to the target seen so far in the current seek. */
   int16_t pause_setpoint{};       /**< Angle setpoint used in swing paused mode. */
   DaikinVerticalSwingMode mode{}; /**< The external vertical swing mode */
   bool enabled{};                 /**< Angle control is active. */

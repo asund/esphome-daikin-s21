@@ -147,6 +147,9 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   void handle_serial_idle();
   void louvre_runtime();
   void louvre_terminate();
+  void louvre_start_pause_seek();
+  /** @brief Is this unit known to have no vane setpoint command? */
+  bool is_known_unit_without_vane_setpoints() const;
   bool is_free_run() const { return this->get_update_interval() == SCHEDULER_DONT_RUN; }
   void trigger_cycle();
   void start_cycle();
@@ -189,6 +192,8 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   std::string_view current_command{};
   std::vector<DaikinQueryState> queries{}; // pool of possible queries, can't be touched during a query cycle
   decltype(queries)::iterator active_query{queries.begin()};  // current active query, valid for lifetime of query cycle
+  bool seek_poll_in_flight{};  // the query in flight is a fast angle poll of an emulated setpoint seek, it does not advance the cycle
+  size_t cycle_query_index{};  // index of the next cycle query while a fast angle poll is in flight
   uint32_t cycle_time_start_ms{};
   uint32_t cycle_time_ms{};
   bool cycle_triggered{};
@@ -196,6 +201,7 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
 
   // combined states
   LouvreState louvres{};
+  bool pause_seek_slot{};  /**< Alternates the fast angle sampling while an emulated setpoint seek runs. */
 
   // settings
   CommandState<DaikinClimateSettings> climate{};
