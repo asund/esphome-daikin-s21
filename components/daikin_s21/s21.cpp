@@ -346,6 +346,7 @@ constexpr auto QueryStateOldProtocol = get_query_params("F8");
 constexpr auto QueryStateInsideOutsideTemperatures = get_query_params("F9");
 constexpr auto QueryStateModelCode = get_query_params("FC");
 constexpr auto QueryStateV2OptionalFeatures = get_query_params("FK");
+constexpr auto QueryStateVerticalSwingMode = get_query_params("FR");
 constexpr auto QueryStateV3OptionalFeatures = get_query_params("FU00");
 constexpr auto QueryStateNewProtocol = get_query_params("FY00");
 constexpr auto QueryStateV3Model = get_query_params("FY20");
@@ -1298,6 +1299,11 @@ void DaikinS21::ready_state_machine() {
         this->check_ready_powerful_source();
       }
     }
+
+    // Detect basic support for the vertical setpoint command
+    if (this->ready[ReadyVerticalSetpoint] == false) {
+      this->check_ready_vertical_setpoint();
+    }
   }
 
   // Finally, all queries should be scheduled and important ones read out
@@ -1545,6 +1551,19 @@ void DaikinS21::check_ready_powerful_source() {
 }
 
 /**
+ * Detect basic support for the vertical setpoint command
+ */
+void DaikinS21::check_ready_vertical_setpoint() {
+  const auto &swing_mode = this->get_query(QueryStateVerticalSwingMode);  // enabled when requested and protocol >= 2
+  this->ready[ReadyVerticalSetpoint] = swing_mode.ready();
+  // check if complete and handle results if so
+  if (this->ready[ReadyVerticalSetpoint]) {
+    this->louvres.command_support = swing_mode.success();
+    ESP_LOGD(TAG, "Vertical swing command %ssupported", this->louvres.command_support ? "" : "ignored/un");
+  }
+}
+
+/**
  * Send a command with the accompanying payload
  */
 void DaikinS21::send_command(const std::string_view command, const std::span<const uint8_t> payload) {
@@ -1634,7 +1653,6 @@ void DaikinS21::handle_state_energy_consumption_total(const std::span<const uint
 
 void DaikinS21::handle_state_vertical_swing_mode(const std::span<const uint8_t> payload) {
   this->vertical_swing.active = s21_to_vertical_swing_mode(payload[0]);
-  this->louvres.command_support = true; // TODO move check to initialization
   // integrate IR remote driven change to the louvre state machine
   if ((this->louvres.enabled == false) && is_vertical_setpoint(this->vertical_swing.active)) {
     // attempt to capture existing horizontal swing mode, may be too late but best effort when dealing with IR remote
