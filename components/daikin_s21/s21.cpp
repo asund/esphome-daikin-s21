@@ -611,10 +611,20 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
     this->louvres.mode = swing;
     // handle the request
     if ((swing == DaikinVerticalSwingOff) || (swing == DaikinVerticalSwingOn)) {
-      // binary setting, delegate to the regular swing mode command
+      // A binary selection has no fixed position to reach: end any running emulated seek first. Its stop rule
+      // would otherwise stop a continuous swing at the previously requested angle, and the fast sampling
+      // would keep running until the timeout.
+      this->louvre_terminate();
+      // Delegate to the regular swing mode command
       apply_vertical_swing_mode(swing, climate_swing);
       this->set_swing_mode(climate_swing);
-    } else if (this->action_reported != climate::CLIMATE_ACTION_OFF) {  // setpoint mode, ignore when off
+    } else if (is_vertical_setpoint(swing) && (this->action_reported != climate::CLIMATE_ACTION_OFF)) {  // setpoint mode, ignore when off
+      // select a setpoint. if command_support works it won't be used, but if the command fails we will fall back to it
+      this->louvres.pause_setpoint = this->angle_setpoints.get(this->action_reported)[swing - DaikinVerticalSwingTop];  // use the last active action
+      // capture horizontal swing state when first enabling
+      if (this->louvres.enabled == false) {
+        this->louvres.horizontal_swing = is_horizontal_active(climate_swing);
+      }
       // both paths use the angle query
       auto& angle_query = this->get_query(QueryEnvVerticalSwingAngle);
       auto& angle_setpoint_query = this->get_query(QueryEnvVerticalSwingAngleSetpoint);
@@ -623,31 +633,23 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
         this->louvres.angle_setpoint_query = angle_setpoint_query.enabled;
       }
       angle_query.enabled = true;
+      // start seeking
       if (this->louvres.command_support) {
         // command mode also uses the angle setpoint query
         angle_setpoint_query.enabled = true;
-        // use of vertical swing mode command will clear basic swing mode
-        if (this->louvres.enabled == false) {
-          // remember if horizontal was enabled to reapply afterwards
-          this->louvres.horizontal_swing = is_horizontal_active(climate_swing);
-        }
+        // temporarily hide active vertical component in regular swing command so a stale reading doesn't look like a user command to enable oscillation
         if (is_vertical_active(climate_swing)) {
-          // temporarily hide active vertical component so a stale reading doesn't look like a user command to enable oscillation
           apply_vertical_swing_mode(DaikinVerticalSwingOff, climate_swing);
           this->swing_humidity.pending = {climate_swing, this->get_humidity_mode()};
           this->swing_humidity.set_confirm_ms(this->get_cycle_interval_ms());
         }
         // apply the vertical swing mode via command
+        this->louvres.command_readout_stale = true;
         this->vertical_swing.stage(swing);
         this->trigger_cycle();
         this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::CommandTimeoutMs;
       } else {
-        // pick a setpoint, enable vertical swing and wait for it to converge
-        this->louvres.pause_setpoint = this->angle_setpoints.get(this->action_reported)[swing - DaikinVerticalSwingTop];  // use the last active action
-        apply_vertical_swing_mode(DaikinVerticalSwingOn, climate_swing);  // preserve existing horizontal setting
-        ESP_LOGD(TAG, "Vertical setpoint control set to %" PRId16 "°", this->louvres.pause_setpoint);
-        this->set_swing_mode(climate_swing);
-        this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::PauseTimeoutMs;
+        this->louvre_start_pause_seek();
       }
       this->louvres.enabled = true;
     } else {  // TODO future support for comfort mode #184
@@ -1180,6 +1182,20 @@ void DaikinS21::louvre_runtime() {
 }
 
 /**
+ * Start an emulated vertical setpoint: swing the louvre and stop it at the configured angle.
+ *
+ * This is how the manufacturer's own remote sets a fixed position on units without a usable setpoint
+ * command, and the only way to reach one over S21.
+ *
+ * @pre pause_setpoint and horizontal_swing are already captured
+ */
+void DaikinS21::louvre_start_pause_seek() {
+  ESP_LOGD(TAG, "Vertical setpoint control set to %" PRId16 "°", this->louvres.pause_setpoint);
+  this->set_swing_mode(this->louvres.horizontal_swing ? climate::CLIMATE_SWING_BOTH : climate::CLIMATE_SWING_VERTICAL);
+  this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::PauseTimeoutMs;
+}
+
+/**
  * Terminates the louvre runtime.
  *
  * Runs cleanup actions when terminating control
@@ -1194,7 +1210,7 @@ void DaikinS21::louvre_terminate() {
     if (this->louvres.angle_setpoint_query == false) {
       this->get_query(QueryEnvVerticalSwingAngleSetpoint).enabled = false;
     }
-    // restore swing state
+    // restore horizontal swing state
     auto climate_swing = this->get_swing_mode();
     if (this->louvres.command_support) {
       // apply pended horizontal swing in setpoint command mode
@@ -1653,10 +1669,24 @@ void DaikinS21::handle_state_energy_consumption_total(const std::span<const uint
 
 void DaikinS21::handle_state_vertical_swing_mode(const std::span<const uint8_t> payload) {
   this->vertical_swing.active = s21_to_vertical_swing_mode(payload[0]);
-  // integrate IR remote driven change to the louvre state machine
-  if ((this->louvres.enabled == false) && is_vertical_setpoint(this->vertical_swing.active)) {
-    // attempt to capture existing horizontal swing mode, may be too late but best effort when dealing with IR remote
-    this->louvres.horizontal_swing = is_horizontal_active(this->get_swing_mode());
+  // process any changes to the louvre state machine
+  if (this->louvres.enabled) {
+    // setpoint command will have been issued to the unit, see if it was accepted
+    if (this->louvres.command_support && (is_vertical_setpoint(this->vertical_swing.active) == false)) {
+      if (command_readout_stale) {
+        command_readout_stale = false; // skip the first reading when enabling the state machine just in case it takes a moment to register
+      } else {
+        // the setpoint command wasn't taken, fall back to the pause method
+        this->louvres.command_support = false;  // skip this on further readouts and use seek immediately next time
+        louvre_start_pause_seek();
+      }
+    }
+  } else {
+    if (is_vertical_setpoint(this->vertical_swing.active)) {
+      // unexpected setpoint when the louvre state machine is inactive, attempt to integrate an IR remote driven change
+      // make an effort to capture the horizontal swing mode but it may be too late
+      this->louvres.horizontal_swing = is_horizontal_active(this->get_swing_mode());
+    }
   }
   // keep related state in sync
   apply_vertical_swing_mode(this->vertical_swing.active, this->swing_humidity.active.swing);

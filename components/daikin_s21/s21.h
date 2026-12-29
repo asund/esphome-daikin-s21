@@ -146,6 +146,7 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   // communication state
   void handle_serial_idle();
   void louvre_runtime();
+  void louvre_start_pause_seek();
   void louvre_terminate();
   bool is_free_run() const { return this->get_update_interval() == SCHEDULER_DONT_RUN; }
   void trigger_cycle();
