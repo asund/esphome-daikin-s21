@@ -190,27 +190,6 @@ constexpr DaikinFanMode stringref_to_daikin_fan_mode(const StringRef mode) {
   return DaikinFanAuto;
 }
 
-enum DaikinPreset : uint8_t {
-  DaikinPresetNone,
-  DaikinPresetUruru,
-  DaikinPresetSarara,
-  DaikinPresetCount, // for array sizing
-};
-
-inline constexpr std::array<const char *, DaikinPresetCount> daikin_preset_strings = {{
-  "None",
-  "Ururu Humidify",
-  "Sarara Dry"
-}};
-
-constexpr DaikinPreset stringref_to_daikin_preset(const StringRef preset) {
-  const auto iter = std::ranges::find(daikin_preset_strings, preset, [](const auto &elem){ return static_cast<StringRef>(elem); });
-  if (iter != std::ranges::end(daikin_preset_strings)) {
-    return static_cast<DaikinPreset>(std::ranges::distance(std::begin(daikin_preset_strings), iter));
-  }
-  return DaikinPresetNone;
-}
-
 struct DaikinClimateSettings {
   climate::ClimateMode mode{climate::CLIMATE_MODE_OFF};
   DaikinFanMode fan{DaikinFanAuto};
