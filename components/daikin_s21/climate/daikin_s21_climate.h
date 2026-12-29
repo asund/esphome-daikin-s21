@@ -9,6 +9,26 @@
 
 namespace esphome::daikin_s21 {
 
+enum DaikinPreset : uint8_t {
+  DaikinPresetNone,
+  DaikinPresetUruru,
+  DaikinPresetSarara,
+  DaikinPresetCount, // for array sizing
+};
+
+inline constexpr std::array<const char *, DaikinPresetCount> daikin_preset_strings = {{
+  "None",
+  "Ururu Humidify",
+  "Sarara Dry",
+}};
+
+constexpr DaikinPreset stringref_to_daikin_preset(const StringRef preset) {
+  const auto iter = std::ranges::find(daikin_preset_strings, preset, [](const auto &elem){ return static_cast<StringRef>(elem); });
+  if (iter != std::ranges::end(daikin_preset_strings)) {
+    return static_cast<DaikinPreset>(std::ranges::distance(std::begin(daikin_preset_strings), iter));
+  }
+  return DaikinPresetNone;
+}
 /**
  * Finite setpoint mode parameters and storage helper.
  */

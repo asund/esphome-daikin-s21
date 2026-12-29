@@ -226,7 +226,7 @@ constexpr void apply_swing_mode(const climate::ClimateSwingMode swing, DaikinVer
 /**
  * Convert reversed ASCII number to an integer
  *
- * @param bytes ASCII bytes of format <ones><tens><hundreds[><neg/pos>,<thousands>]
+ * @param bytes ASCII bytes of format <ones><tens><hundreds>[<neg/pos>,<thousands>]
  * @param base base used for conversion
  * @return unsigned integer representation of string, two's complement representation for signed values
  */
@@ -398,11 +398,11 @@ void DaikinS21::setup() {
  */
 void DaikinS21::loop() {
   // We're trying the receive data from the unit
-  uint8_t rx_bytes = 0;
+  bool bytes_rxd{};
   while (this->available()) {
     uint8_t byte;
     this->read_byte(&byte);
-    rx_bytes++;
+    bytes_rxd = true;
 
     // handle the byte
     switch (this->comm_state) {
@@ -493,7 +493,7 @@ void DaikinS21::loop() {
     }
   }
   // Reset rx timeout if bytes received
-  if (rx_bytes != 0) {
+  if (bytes_rxd) {
     this->set_timeout(TIMER_ID_SERIAL_EVENT, rx_timout_period_ms, [this](){ this->serial_timeout_handler(); });
   }
 }

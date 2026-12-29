@@ -74,7 +74,7 @@ Please see the Faikout [wiring](https://codeberg.org/RevK/ESP32-Faikout/wiki/Wir
 
 For communications pins, I found mine pulled up internally to 5V by the Daikin board. I've read some users don't see this, so verify with a multimeter. You may need to add your own external pullups or make use of a level shifting circuit. Cheap level shifter modules are available that can make use of the provided 5V reference to do this if you'd prefer. If you are powering your device externally you should still connect a ground reference for the communications. A word of warning about very cheap level shifters: a user reported intermittent communication, probably due to bad FETs. The ESP chip is unofficially 5V tolerant, but a passive circuit with a voltage divider on the ESP Rx side should also be possible. Said user is using 1K/2K to bring 5V down closer to 3.3V logic levels.
 
-The ESP8266 platform is quite limited. Since the cost of boards are in the same ballpark, please use an ESP32 (or at least something with a free hardware UART). ESP8266 boards often have a USB-Serial chip wired to their only hardware UART. This chip can interfere with the Rx pin on the microcontroller, driving it to levels that override the open drain output mode used by the Daikin unit, making it unable to pull the Rx line to ground and signalling responses to the processor. If you want to use one anyways, a user has reported lifting the pads on this chip allows the single hardware UART to be used for communication with the unit. ESPHome's software UART implementation wasn't viable for this application as it used delays inside an interrupt routine. At 1200 baud the delays become too long and the system would watchdog out and reset. https://github.com/esphome/esphome/pull/22450 has revised this but it's untested at this low of a baud rate. Just get an ESP32 board.
+The ESP8266 platform is quite limited. Since the cost of boards are in the same ballpark, please use an ESP32 (or at least something with a free hardware UART). ESP8266 boards often have a USB-Serial chip wired to their only hardware UART. This chip can interfere with the Rx pin on the microcontroller, driving it to levels that override the open drain output mode used by the Daikin unit, making it unable to pull the Rx line to ground and signalling responses to the processor. If you want to use one anyways, a user has reported lifting the pads on this chip allows the single hardware UART to be used for communication with the unit. ESPHome's software UART implementation wasn't previously viable for this application as it used delays inside an interrupt routine. At 1200 baud the delays become too long and the system would watchdog out and reset. https://github.com/esphome/esphome/pull/24812 has revised this but I have no reports that this works for this project. Just get an ESP32 board.
 
 ### Flash Usage
 
@@ -208,7 +208,7 @@ The primary control interface. More than just a wrapper around direct control of
 * The temperature feedback value has 0.5°C granularity.
 * The temperature sensor is located in the unit, in most cases a wall unit placed higher in a room. This reading doesn't always reflect the temperature felt by occupants. It is programmed to overshoot the setpoint to try to account for this (see your service manual for details).
 
-Because of these, the climate component implements a separate loop on top of the Daikin internal one. An external temperature sensor can be used to provide a more accurate and precise reference and a dynamic offset applied to the internal Daikin setpoint. The internal temperature sensor can also be used for this functionality to provide a variable offset to drive the setpoint around the temperature sensor. Static offsets can also be configured to reduce the overshoot that will occur even with an accurate reference sensor. All of this is downstream of Daikin's reported temperature precision and relatively broad control loop hysteresis, so it's far from ideal but can help compensate for a difference in temperature between the unit and your space.
+Because of these, the climate component implements a separate loop on top of the Daikin internal one. An external temperature sensor can be used to provide a more accurate and precise reference and a dynamic offset applied to the internal Daikin control loop that uses the internal temperature sensor. Static offsets can also be configured to reduce the overshoot that will occur even with an accurate reference sensor. All of this is downstream of Daikin's reported temperature precision and relatively broad control loop hysteresis, so it's far from ideal but can help compensate for a difference in temperature between the unit and your space.
 
 Supported standard Climate features:
 * Setpoint temperature control.
@@ -308,7 +308,7 @@ select:
 ```
 
 * **brightness** (*Optional*, Select): Selects LED brightness. The value may change when using IR remote modes that make use of the PIR sensor. If this control works for you, it's probably a good indication there's no need to enable the Sensor LED or Sensor Mode switches or binary sensors as the functions are mutually exclusive in the protocol. Supported on some v2+ units.
-* **humidity** (*Optional*, Select): Selects humidity control operation strength while in heating and cooling modes to provide dry cooling or humid heating. The operation of this isn't well understood due to lack of user feedback. If you want to help, please post your findings in the discussions section or open an issue if you're willing to assist further development. Supported on some v2+ units, though you may need one advertising the "Ururu Sarara" feature set.
+* **humidity** (*Optional*, Select): Selects humidity control operation strength while in heating and cooling modes to provide dry cooling or humid heating. The operation of this isn't well understood due to lack of user feedback. If you want to help, please post your findings in the discussions section or open an issue if you're willing to assist further development. Supported on some v2+ units, though humidifying actions may need an "Ururu Sarara" feature set.
 * **vertical_swing** (*Optional*, Select): Selects the vertical louvre swing setpoint. This functionality is implemented in an additional control layer on top of Daikin's commands so this is only going to work well if the core query rate is free running or the polled angle values will be stale. Horizontal swing is preserved while active. Some units (v2+) may support a command to do this directly. On those that don't, vertical swing is temporarily enabled and an attempt is made to pause the louvre in the general area of the desired angle. These angles can be optionally configured per action and are only used when there's no command support. The range may vary on your unit, turn on vertical swing and monitor the angles for your mode and unit to come up with your presets. You may find that stopping vertical swing causes this control to snap to the nearest discrete setpoint.
   * **cool_action** (*Optional*, list of 5 uint8_t angles): Angles to use for the Select setpoints in `COOLING` and `DRY` actions, from from top to bottom, when direct command support is missing. Defaults to [80, 70, 60, 50, 44].
   * **fan_only_action** (*Optional*, list of 5 uint8_t angles): Angles to use for the Select setpoints in `FAN_ONLY` action, from from top to bottom, when direct command support is missing. Defaults to [87, 66, 46, 26, 5].
@@ -380,21 +380,6 @@ sensor:
     outdoor_capacity:
       name: Outdoor Capacity
       device_id: daikin_outdoor
-      filters:
-        - delta: 0.0
-    # Protocol Version 3.20:
-    power:
-      name: Unit Power
-      filters:
-        - delta: 0.0
-    energy_cooling:
-      name: Energy Consumption Cooling
-      filters:
-        - delta: 0.0
-    energy_heating:
-      name: Energy Consumption Heating
-      filters:
-        - delta: 0.0
     # Protocol Version 3:
     discharge_temperature:
       name: Discharge Pipe Temperature
@@ -410,10 +395,23 @@ sensor:
       name: EEV Opening
       filters:
         - delta: 0.0
+    # Protocol Version 3.20:
+    power:
+      name: Unit Power
+      filters:
+        - delta: 0.0
+    energy_cooling:
+      name: Energy Consumption Cooling
+      filters:
+        - delta: 0.0
+    energy_heating:
+      name: Energy Consumption Heating
+      filters:
+        - delta: 0.0
 ```
 
 * **update_interval** (*Optional*, Time): Sensor publishing rate, limits publishing over the network to an interval. To make this reporting more responsive, the user can set this value to `never` and every reading from the unit will be published. To reduce spam when doing this you can configure a delta filter on your sensors and only changes will be published over the network. Set to `never` for free run mode and publish every sensor on a polling interval (~3s), unchanged or uninteresting. Defaults to `never`.
-* **coil_temperature** (*Optional*, Sensor): The temperature reading of the liquid coil of the indoor unit. Values will be roughly the same on all active indoor units (though they are independent measurements) so this is a good candidate to consider as shared on all indoor units.
+* **coil_temperature** (*Optional*, Sensor): The temperature reading of the liquid coil of the indoor unit. Values will be roughly the same on all active indoor units (though they are independent measurements) so this is could be considered as shared on all indoor units.
 * **compressor_frequency** (*Optional*, Sensor): The frequency of the compressor of the outdoor unit in Hz. You could convert this to RPM if you choose, see the example configuration. Shared on all indoor units.
 * **demand** (*Optional*, Sensor): Unitless demand signal from the indoor unit to the outdoor unit from 0-15. This is an indication of the pull of the indoor unit and used to determine the overall compressor frequency to meet that demand. I find this nice to view as a percentage, see the example.
 * **discharge_temperature** (*Optional*, Sensor): The compressor discharge pipe temperature in °C, the hot-gas temperature at the compressor outlet (service manual thermistor Td). Resolution is 0.5 °C. Shared on all indoor units. Supported on some v3+ units.
@@ -496,9 +494,11 @@ If you've read the Faikout wiki you'll see many more queries available than what
 
 ### Recommendations
 
-On multihead systems some values that come from the outdoor unit will be the same (accounting for sampling jitter). It's recommended to use ESPHome's subdevice feature to only configure these sensors on your "primary" ESPHome instance as a subdevice to keep individual indoor unit representations cleaner. See the configuration example below where I wire these up to the `daikin_outdoor` subdevice I configure. This feature seems designed for the one-to-many case, whereas this system is more of a many-to-one configuration. Locally I have two configuration template files, one for indoor only units and one for a single indoor unit with an outdoor unit subdevice. If I can find a better solution I'll update the example. You could also use this feature to hide away a bunch of stats in a subdevice and leave the primary interface clean.
+On multihead systems some values that come from the outdoor unit will be the same (accounting for sampling jitter). It's recommended to use ESPHome's subdevice feature to only configure these sensors on your "primary" ESPHome instance as a subdevice to keep individual indoor unit representations cleaner. See the configuration example below where I wire these up to the `daikin_outdoor` subdevice I configure. This feature seems designed for the one-to-many case, whereas this system is more of a many-to-one configuration. Locally I'm making use of ESPHome's YAML include features to build templates in order to compose two main configurations, one for indoor only units and one for a single indoor unit with an outdoor unit subdevice. If I can find a really satisfying solution I'll add them to the project and update the examples. You could also use this feature to hide away a bunch of stats in a subdevice and leave the primary interface clean.
 
-ESPHome doesn't offer an easy way for someone of my familiarity to dynamically enable components based on feature detection from the unit, so your best bet at the moment is to include components you'd like to use and remove them later if they're not supported. With newer features I could have more development to do (I can't test locally), so if something should be working based on the queries available and the protocol version of your unit don't hesitate to reach out.
+ESPHome doesn't offer an easy way for someone of my familiarity to dynamically enable components based on feature detection from the unit, so your best bet at the moment is to include components you'd like to use and remove them later if they're not supported. Daikin's feature support reporting is far from concrete, so it would be difficult to ensure I wouldn't be locking you out of features by gating support this way either. With newer features I could have more development to do (I can't test locally), so if something should be working based on the queries available and the protocol version of your unit don't hesitate to reach out.
+
+You could experience issues with basic control over the setpoint if your `min_temperature` and `max_temperature` ranges don't match those of your unit. Not just the hard limits but user specified ranges available on some models. Consult your user manual for details. The default `temperature_step` value of 0.5° could also be a problem if the unit internally rounds to the nearest degree. These unexpected values returned by the unit are detected as changes to the setpoint as if came from the IR remote and a new setpoint will be commanded with a new offset applied, which could result in a loop that causes your setpoint to spike. Please check on the debug output and ensure these settings are correct for your unit if this appears to be the case.
 
 If something isn't working, connect to your ESPHome device to read out logs. You should enable the `protocol_debug` option in the configuration to provide additional information I will require to help you. Every minute you'll see a general state debug dump printed with lists of queries.
 
