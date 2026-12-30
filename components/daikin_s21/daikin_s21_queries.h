@@ -37,8 +37,8 @@ public:
  */
 class DaikinQueryState {
   using handler_fn = void (DaikinS21::*)(std::span<const uint8_t>);
-  static inline constexpr uint8_t unscheduled_value[] = {'N','/','A'};
-  static inline constexpr uint8_t nak_value[] = {'N','A','K'};
+  static inline constexpr auto unscheduled_value{std::to_array<uint8_t>({'N','/','A'})};
+  static inline constexpr auto nak_value{std::to_array<uint8_t>({'N','A','K'})};
 
  public:
   constexpr DaikinQueryState(const DaikinQueryParams &params) : params(params), size(std::size(unscheduled_value))

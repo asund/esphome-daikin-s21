@@ -14,6 +14,7 @@ A big thanks to:
 
 A short changelog of sorts, I'll keep things here where a user might encounter breaking or significant changes, including configuration updates.
 
+* Fix a bug with protocol version detection. Previously some v1 and v2 units would have appeared as v0. Your unit may have more capabilities than previously thought.
 * Change climate preferences hash to a unique string. Your stored setpoints will be lost on first upgrade.
 * Minimum ESPHome version bump to 2026.11.0 as it has a small breaking change.
 * Remove `system_defrost` binary sensor. This just shadows the unit state provided `defrost` sensor. Use it instead.
@@ -500,7 +501,7 @@ ESPHome doesn't offer an easy way for someone of my familiarity to dynamically e
 
 You could experience issues with basic control over the setpoint if your `min_temperature` and `max_temperature` ranges don't match those of your unit. Not just the hard limits but user specified ranges available on some models. Consult your user manual for details. The default `temperature_step` value of 0.5° could also be a problem if the unit internally rounds to the nearest degree. These unexpected values returned by the unit are detected as changes to the setpoint as if came from the IR remote and a new setpoint will be commanded with a new offset applied, which could result in a loop that causes your setpoint to spike. Please check on the debug output and ensure these settings are correct for your unit if this appears to be the case.
 
-If something isn't working, connect to your ESPHome device to read out logs. You should enable the `protocol_debug` option in the configuration to provide additional information I will require to help you. Every minute you'll see a general state debug dump printed with lists of queries.
+If something isn't working, connect to your ESPHome device to read out logs. You should enable the `debug_protocol` option in the configuration to provide additional information I will require to help you. Every minute you'll see a general state debug dump printed with lists of queries.
 
 If your unit is failing to poll `F8` and `FY00` over and over you most likely have a basic hardware communications problem, either wiring, UART interface circuitry or UART interface issue. Please review the [Hardware](#hardware) section for more information.
 
@@ -792,7 +793,7 @@ uart:
 
 If you can write C++, great. Even if you're more of a YAML writer or user, your assistance with this project would be helpful. Here are some possible ways:
 
-* Report your experince with different Daikin units. Turning on protocol debugging and getting the protocol and model detection output values would be the first step if you encounter issues and help me learn more about the output of different models. The 1 minute debug state dump in the logs with `protocol_debug` enabled is valuable for documentation and support.
+* Report your experince with different Daikin units. Turning on protocol debugging and getting the protocol and model detection output values would be the first step if you encounter issues and help me learn more about the output of different models. The 1 minute debug state dump in the logs with `debug_protocol` enabled is valuable for documentation and support.
 * Let me know how useful the binary sensor values are and which just shadow other sensor values.
 * Tell me if there are any problems with the control code for your units. The supported features vary wildly so you may find control or even readout of features or sensors doesn't work for you. This is normal, especially for my v0 units. If you find that your unit does support something via enabling protocol debugging or testing with debug queries then I would like to add support for it.
 * Please consider documenting characteristics of your unit in the appropriate place in the Faikout wiki. I don't want to make an inferior copy of this information if possible. Please don't report issues with this component to them as we don't share a codebase. Some of the readout values here are not byteswapped if we don't otherwise use them so unknown static fields may appear reversed compared to that project. Please verify this when contributing.

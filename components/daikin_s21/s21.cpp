@@ -246,7 +246,7 @@ constexpr bool is_control_character(const uint8_t ch) {
   return (ch == STX) || (ch == ETX) || (ch == ACK) || (ch == NAK);
 }
 
-constexpr DaikinQueryParams supported_queries[] = {
+constexpr auto supported_queries{std::to_array<DaikinQueryParams>({
   {"F1", ReadoutBasic, Protocol0, false, 4, &DaikinS21::handle_state_basic},
   {"F2", ReadoutBasic, Protocol0, true, 4}, // optional features
   // QueryStateOnOffTimer{"F3", 4, nullptr}, // unused, use home assistant for scheduling
@@ -333,7 +333,7 @@ constexpr DaikinQueryParams supported_queries[] = {
   {"M", ReadoutBasic, ProtocolLessThan2, true, 0, &DaikinS21::handle_misc_model_v0}, // some sort of model? always "3E53" for me, regardless of head unit -- outdoor unit?
   {"V", ReadoutBasic, ProtocolLessThan2, true},  // purportedly another version, always "00C0" for me
   {"VS000M", ReadoutBasic, Protocol0, true, 0, &DaikinS21::handle_misc_software_version},
-};
+})};
 
 constexpr const DaikinQueryParams& get_query_params(const std::string_view command) {
   return *std::ranges::find(supported_queries, command, [](const auto &arg){ return arg.command; }); // compile time failure if not found
@@ -365,9 +365,8 @@ DaikinS21::DaikinS21() {
   // populate supported queries
   // this is done in the constructor so debug queries are only ever added to this list
   // see https://codeberg.org/RevK/ESP32-Faikout/wiki/S21-Protocol for documentation
-  for (const auto &params : supported_queries)
-  {
-    this->queries.emplace_back(params);
+  for (const auto &query : supported_queries) {
+    this->queries.emplace_back(query);
   }
 }
 
@@ -650,7 +649,7 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
         this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::PauseTimeoutMs;
       }
       this->louvres.enabled = true;
-    } else {  // TODO future support for comfort mode
+    } else {  // TODO future support for comfort mode #184
       // unsupported, clear state
       this->louvres.mode = DaikinVerticalSwingOff;
     }
@@ -1319,6 +1318,9 @@ void DaikinS21::ready_state_machine() {
   }
 }
 
+/**
+ * Determine the protocol version and enable all requested and supported queries
+ */
 void DaikinS21::check_ready_protocol_detection() {
   const auto &old_proto = this->get_query(QueryStateOldProtocol);
   const auto &new_proto = this->get_query(QueryStateNewProtocol);
@@ -1326,7 +1328,7 @@ void DaikinS21::check_ready_protocol_detection() {
   // Check availability first, both protocol indicators were enabled on init so skip to the chase
   if (old_proto.success() && new_proto.failed()) {
     // Just old protocol present, either "0\x0\0x0\0x0", "01\x0\x0", "02\x0\x0" or "0200"
-    this->protocol_version = { static_cast<uint8_t>(bytes_to_num(old_proto.value()) / 10), 0 };
+    this->protocol_version = { static_cast<uint8_t>(bytes_to_num({old_proto.value().begin(), std::ranges::find(old_proto.value(), 0)}) / 10), 0 };  // Trim off any trailing nulls so bytes_to_num doesn't see them as leading
     if (this->protocol_version > Protocol2) {
       this->protocol_version = ProtocolUnknown; // never seen, flag as unknown to generate user reports
     }
