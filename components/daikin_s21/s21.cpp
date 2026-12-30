@@ -513,7 +513,7 @@ void DaikinS21::set_climate_settings(const DaikinClimateSettings climate) {
       LOG_STR_ARG(climate::climate_mode_to_string(climate.mode)),
       climate.setpoint.f_degc(),
       daikin_fan_mode_to_cstr(climate.fan));
-    this->climate.stage(climate);
+    this->climate.set_staged(climate);
     this->trigger_cycle();
     // ensure humidity mode is clamped to operation bounds when changing to dry, nop if not
     this->set_humidity_mode(this->get_humidity_mode());
@@ -527,7 +527,7 @@ void DaikinS21::set_swing_mode(const climate::ClimateSwingMode swing) {
       this->louvres.horizontal_swing = is_horizontal_active(swing);
     }
     // apply the new swing mode now
-    this->swing_humidity.stage({ swing, this->get_humidity_mode() }); // shares D5 with humidity, stage complete command
+    this->swing_humidity.set_staged({ swing, this->get_humidity_mode() }); // shares D5 with humidity, stage complete command
     this->trigger_cycle();
   }
 }
@@ -538,7 +538,7 @@ void DaikinS21::set_humidity_mode(DaikinHumidityMode humidity) {
     humidity = std::clamp(humidity, DaikinHumidityLow, DaikinHumidityHigh); // no off or continous
   }
   if (this->get_humidity_mode() != humidity) {
-    this->swing_humidity.stage({ this->get_swing_mode(), humidity }); // shares D5 with swing, stage complete command
+    this->swing_humidity.set_staged({ this->get_swing_mode(), humidity }); // shares D5 with swing, stage complete command
     this->trigger_cycle();
   }
 }
@@ -551,12 +551,12 @@ void DaikinS21::set_mode(const DaikinMode mode, const bool enable) {
     DaikinSpecialModes current = this->special_modes.value(); // local copy to modify
     if (current[mode] != enable) {
       current[mode] = enable;
-      this->special_modes.stage(current);
+      this->special_modes.set_staged(current);
       this->trigger_cycle();
     }
   } else if (mode == ModeEcono) {
     if (this->demand_econo.value().econo != enable) {
-      this->demand_econo.stage({ this->get_demand_control(), enable });  // shares D7 with demand control, stage complete command
+      this->demand_econo.set_staged({ this->get_demand_control(), enable });  // shares D7 with demand control, stage complete command
       this->trigger_cycle();
     }
   }
@@ -586,7 +586,7 @@ void DaikinS21::set_brightness_mode(const DaikinLEDBrightnessMode brightness) {
   if ((current[ModeSensorLED] != led) || (current[ModeMotionSensor] != motion)) {
     current[ModeSensorLED] = led;
     current[ModeMotionSensor] = motion;
-    this->special_modes.stage(current);
+    this->special_modes.set_staged(current);
     this->trigger_cycle();
   }
 }
@@ -596,7 +596,7 @@ void DaikinS21::set_brightness_mode(const DaikinLEDBrightnessMode brightness) {
  */
 void DaikinS21::set_demand_control(const uint8_t percent) {
   if (this->get_demand_control() != percent) {
-    this->demand_econo.stage({ percent, this->get_mode(ModeEcono) });  // shares D7 with econo, stage complete command
+    this->demand_econo.set_staged({ percent, this->get_mode(ModeEcono) });  // shares D7 with econo, stage complete command
     this->trigger_cycle();
   }
 }
@@ -611,9 +611,7 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
     this->louvres.mode = swing;
     // handle the request
     if ((swing == DaikinVerticalSwingOff) || (swing == DaikinVerticalSwingOn)) {
-      // A binary selection has no fixed position to reach: end any running emulated seek first. Its stop rule
-      // would otherwise stop a continuous swing at the previously requested angle, and the fast sampling
-      // would keep running until the timeout.
+      // A binary selection has no fixed position to reach so end any running emulated seek first
       this->louvre_terminate();
       // Delegate to the regular swing mode command
       apply_vertical_swing_mode(swing, climate_swing);
@@ -640,15 +638,15 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
         // temporarily hide active vertical component in regular swing command so a stale reading doesn't look like a user command to enable oscillation
         if (is_vertical_active(climate_swing)) {
           apply_vertical_swing_mode(DaikinVerticalSwingOff, climate_swing);
-          this->swing_humidity.pending = {climate_swing, this->get_humidity_mode()};
+          this->swing_humidity.staged = {climate_swing, this->get_humidity_mode()};
           this->swing_humidity.set_confirm_ms(this->get_cycle_interval_ms());
         }
         // apply the vertical swing mode via command
-        this->louvres.command_readout_stale = true;
-        this->vertical_swing.stage(swing);
+        this->vertical_swing.set_staged(swing);
         this->trigger_cycle();
         this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::CommandTimeoutMs;
       } else {
+        // no setpoint command support, emulate the setpoint by swinging and stopping at the configured angle
         this->louvre_start_pause_seek();
       }
       this->louvres.enabled = true;
@@ -1013,53 +1011,53 @@ void DaikinS21::handle_serial_idle() {
   const auto cycle_interval = this->get_cycle_interval_ms();
   std::array<uint8_t, 4U> payload = {'0','0','0','0'};  // all command payloads here are 4 bytes long for now
 
-  // Apply any pending settings
-  if (this->climate.staged()) {
-    payload[0] = (this->climate.pending.mode == climate::CLIMATE_MODE_OFF) ? '0' : '1'; // power
-    payload[1] = climate_mode_to_s21(this->climate.pending.mode);
-    payload[2] = this->climate.pending.setpoint.get_s21_fine();
-    payload[3] = fan_mode_to_s21(this->climate.pending.fan);
+  // Apply any staged settings
+  if (const auto staged = this->climate.get_staged()) {
+    payload[0] = (staged->mode == climate::CLIMATE_MODE_OFF) ? '0' : '1'; // power
+    payload[1] = climate_mode_to_s21(staged->mode);
+    payload[2] = staged->setpoint.get_s21_fine();
+    payload[3] = fan_mode_to_s21(staged->fan);
     this->send_command(StateCommand::PowerModeTempFan, payload);
     this->climate.set_confirm_ms(cycle_interval, 10*1000);  // longer timeout needed for mode changes
     return;
   }
 
-  if (this->swing_humidity.staged()) {
-    payload[0] = climate_swing_mode_to_s21(this->swing_humidity.pending.swing);
-    if (this->swing_humidity.pending.swing != climate::CLIMATE_SWING_OFF) {
+  if (const auto staged = this->swing_humidity.get_staged()) {
+    payload[0] = climate_swing_mode_to_s21(staged->swing);
+    if (staged->swing != climate::CLIMATE_SWING_OFF) {
       payload[1] = '?';
     }
     if (this->get_climate_mode() == climate::CLIMATE_MODE_HEAT) {
-      payload[2] = humid_heat_encodings[this->swing_humidity.pending.humidity];
+      payload[2] = humid_heat_encodings[staged->humidity];
     } else if ((this->get_climate_mode() == climate::CLIMATE_MODE_COOL) || (this->get_climate_mode() == climate::CLIMATE_MODE_DRY)) {
-      payload[2] = dry_cool_encodings[this->swing_humidity.pending.humidity];
+      payload[2] = dry_cool_encodings[staged->humidity];
     }
     this->send_command(StateCommand::SwingHumidityModes, payload);
     this->swing_humidity.set_confirm_ms(cycle_interval);
     // keep related state in sync
-    this->vertical_swing.pending = this->get_vertical_swing_mode();
-    apply_swing_mode(this->swing_humidity.pending.swing, this->vertical_swing.pending);
+    this->vertical_swing.staged = this->get_vertical_swing_mode();
+    apply_swing_mode(staged->swing, this->vertical_swing.staged);
     this->vertical_swing.set_confirm_ms(cycle_interval);
     return;
   }
 
-  if (this->special_modes.staged()) {
-    if (this->special_modes.value()[ModePowerful]) {
+  if (const auto staged = this->special_modes.get_staged()) {
+    if (staged->test(ModePowerful)) {
       payload[0] |= 0b00000010;
     }
-    if (this->special_modes.value()[ModeComfort]) {
+    if (staged->test(ModeComfort)) {
       payload[0] |= 0b01000000;
     }
-    if (this->special_modes.value()[ModeQuiet]) {
+    if (staged->test(ModeQuiet)) {
       payload[0] |= 0b10000000;
     }
-    if (this->special_modes.value()[ModeStreamer]) {
+    if (staged->test(ModeStreamer)) {
       payload[1] |= 0b10000000;
     }
-    if (this->special_modes.value()[ModeSensorLED]) {
+    if (staged->test(ModeSensorLED)) {
       payload[3] |= 0b00000100;
     }
-    if (this->special_modes.value()[ModeMotionSensor]) {
+    if (staged->test(ModeMotionSensor)) {
       payload[3] |= 0b00001000;
     }
     this->send_command(StateCommand::SpecialModes, payload);
@@ -1067,9 +1065,9 @@ void DaikinS21::handle_serial_idle() {
     return;
   }
 
-  if (this->demand_econo.staged()) {
-    payload[0] += 100 - this->demand_econo.pending.demand;
-    if (this->demand_econo.pending.econo) {
+  if (const auto staged = this->demand_econo.get_staged()) {
+    payload[0] += 100 - staged->demand;
+    if (staged->econo) {
       payload[1] |= 0b00000010;
     }
     this->send_command(StateCommand::DemandAndEcono, payload);
@@ -1077,13 +1075,13 @@ void DaikinS21::handle_serial_idle() {
     return;
   }
 
-  if (this->vertical_swing.staged()) {
-    payload[0] = vertical_swing_mode_encodings[this->vertical_swing.pending];
+  if (const auto staged = this->vertical_swing.get_staged()) {
+    payload[0] = vertical_swing_mode_encodings[*staged];
     this->send_command(StateCommand::VerticalSwingMode, payload);
     this->vertical_swing.set_confirm_ms(cycle_interval);
     // keep related state in sync
-    this->swing_humidity.pending.swing = this->get_swing_mode();
-    apply_vertical_swing_mode(this->vertical_swing.pending, this->swing_humidity.pending.swing);
+    this->swing_humidity.staged.swing = this->get_swing_mode();
+    apply_vertical_swing_mode(*staged, this->swing_humidity.staged.swing);
     this->swing_humidity.set_confirm_ms(cycle_interval);
     return;
   }
@@ -1100,11 +1098,11 @@ void DaikinS21::handle_serial_idle() {
     this->ready_state_machine();
   } else {
     // resolve pending commands
-    this->climate.check_confirm();
-    this->swing_humidity.check_confirm();
-    this->special_modes.check_confirm();
-    this->demand_econo.check_confirm();
-    this->vertical_swing.check_confirm();
+    this->climate.check_pending_timeout();
+    this->swing_humidity.check_pending_timeout();
+    this->special_modes.check_pending_timeout();
+    this->demand_econo.check_pending_timeout();
+    this->vertical_swing.check_pending_timeout();
 
     // resolve action
     if (this->unit_state.defrost() && (this->action_reported == climate::CLIMATE_ACTION_HEATING)) {
@@ -1145,9 +1143,6 @@ void DaikinS21::louvre_runtime() {
       // override vertical control if swing being enabled in command mode or disabled in swing pause mode
       this->louvre_terminate();
     }
-    if ((this->louvres.enabled == false) && (this->louvres.command_support == false)) {
-      this->louvres.mode = DaikinVerticalSwingOff;  // failed, clear setpoint or else it will be preserved below
-    }
   } else {
     // enable the state machine if the IR remote was used to select a setpoint
     if (is_vertical_setpoint(this->vertical_swing.active)) {
@@ -1161,11 +1156,9 @@ void DaikinS21::louvre_runtime() {
   }
   if (this->louvres.enabled == false) {
     if (is_vertical_setpoint(this->vertical_swing.value())) {
-      this->louvres.mode = this->vertical_swing.value();  // report vertical swing sensor if setpoint active
+      this->louvres.mode = this->vertical_swing.value();  // report vertical swing setpoint sensor directly if supported by command
     } else if (is_vertical_active(this->get_swing_mode())) {  // vertical swing sensor is applied to regular swing
       this->louvres.mode = DaikinVerticalSwingOn;
-    } else if (is_vertical_setpoint(this->louvres.mode)) {
-      // preserve last discrete step when off is reported
     } else if ((this->louvres.command_support == false) && is_vertical_setpoint_action(this->action_reported)) {  // attempt to recover setpoint if swing pause
       // find the closest setpoint for the current range, then see if it's close enough to the current angle
       auto &setpoints = this->angle_setpoints.get(this->action_reported);
@@ -1324,7 +1317,7 @@ void DaikinS21::ready_state_machine() {
 
   // Finally, all queries should be scheduled and important ones read out
   if (this->is_ready()) {
-    // Populate pending state caches with current values so change detection on future commands works
+    // Populate staged state caches with active values so change detection on future commands works
     this->louvre_terminate();
     this->louvres = {};
     this->climate.reset();
@@ -1602,6 +1595,7 @@ void DaikinS21::handle_state_basic(const std::span<const uint8_t> payload) {
   if (this->support.fan_mode_query == false) {
     this->climate.active.fan = s21_to_fan_mode(payload[3]);
   }
+  this->climate.check_activated();
 
   // cancel setpoint swing modes when changing operation
   if ((prev_mode != this->climate.active.mode) && is_vertical_setpoint(this->louvres.mode)) {
@@ -1621,10 +1615,13 @@ void DaikinS21::handle_state_swing_humidity_modes(const std::span<const uint8_t>
   } else if ((this->climate.active.mode == climate::CLIMATE_MODE_COOL) || (this->climate.active.mode == climate::CLIMATE_MODE_DRY)) {
     this->swing_humidity.active.humidity = s21_to_dry_cool_mode(payload[2]);
   } else {
-    this->swing_humidity.active.humidity = this->swing_humidity.pending.humidity; // preserve humidity in non-humidity modes
+    this->swing_humidity.active.humidity = this->swing_humidity.staged.humidity; // preserve humidity in non-humidity modes
   }
+  this->swing_humidity.check_activated();
+
   // keep related state in sync
   apply_swing_mode(this->swing_humidity.active.swing, this->vertical_swing.active);
+  this->vertical_swing.check_activated();
 }
 
 void DaikinS21::handle_state_special_modes(const std::span<const uint8_t> payload) {
@@ -1634,11 +1631,13 @@ void DaikinS21::handle_state_special_modes(const std::span<const uint8_t> payloa
   this->special_modes.active[ModeStreamer] =     (payload[1] & 0b10000000);
   this->special_modes.active[ModeSensorLED] =    (payload[3] & 0b00000100);
   this->special_modes.active[ModeMotionSensor] = (payload[3] & 0b00001000);
+  this->special_modes.check_activated();
 }
 
 void DaikinS21::handle_state_demand_and_econo(const std::span<const uint8_t> payload) {
   this->demand_econo.active.demand = 100 - (payload[0] - '0');
   this->demand_econo.active.econo = (payload[1] == '2');
+  this->demand_econo.check_activated();
 }
 
 /** Coarser than QueryEnvInsideTemperature and QueryEnvOutsideTemperature. Added if those queries fail. */
@@ -1669,17 +1668,15 @@ void DaikinS21::handle_state_energy_consumption_total(const std::span<const uint
 
 void DaikinS21::handle_state_vertical_swing_mode(const std::span<const uint8_t> payload) {
   this->vertical_swing.active = s21_to_vertical_swing_mode(payload[0]);
+  this->vertical_swing.check_activated();
+
   // process any changes to the louvre state machine
   if (this->louvres.enabled) {
     // setpoint command will have been issued to the unit, see if it was accepted
-    if (this->louvres.command_support && (is_vertical_setpoint(this->vertical_swing.active) == false)) {
-      if (command_readout_stale) {
-        command_readout_stale = false; // skip the first reading when enabling the state machine just in case it takes a moment to register
-      } else {
-        // the setpoint command wasn't taken, fall back to the pause method
-        this->louvres.command_support = false;  // skip this on further readouts and use seek immediately next time
-        louvre_start_pause_seek();
-      }
+    if (this->louvres.command_support && this->vertical_swing.is_active() && (is_vertical_setpoint(this->vertical_swing.active) == false)) {
+      // the setpoint command wasn't taken, fall back to the pause method
+      this->louvres.command_support = false;  // skip this on further readouts and use seek immediately next time
+      louvre_start_pause_seek();
     }
   } else {
     if (is_vertical_setpoint(this->vertical_swing.active)) {
@@ -1688,8 +1685,10 @@ void DaikinS21::handle_state_vertical_swing_mode(const std::span<const uint8_t> 
       this->louvres.horizontal_swing = is_horizontal_active(this->get_swing_mode());
     }
   }
+
   // keep related state in sync
   apply_vertical_swing_mode(this->vertical_swing.active, this->swing_humidity.active.swing);
+  this->swing_humidity.check_activated();
 }
 
 void DaikinS21::handle_state_outdoor_capacity(const std::span<const uint8_t> payload) {
@@ -1745,23 +1744,29 @@ void DaikinS21::handle_env_indoor_unit_mode(const std::span<const uint8_t> paylo
     this->climate.active.mode = s21_to_climate_mode(payload[1]);
     this->action_reported = s21_to_climate_action(payload[1]);
   }
+  this->climate.check_activated();
 }
 
 /** Same info as F1 */
 void DaikinS21::handle_env_temperature_setpoint(const std::span<const uint8_t> payload) {
   this->climate.active.setpoint = bytes_to_num(payload) * 10;  // whole degrees C
+  this->climate.check_activated();
 }
 
 /** Same info as F5 */
 void DaikinS21::handle_env_swing_mode(const std::span<const uint8_t> payload) {
   this->swing_humidity.active.swing = s21_to_climate_swing_mode(payload[0]);
+  this->swing_humidity.check_activated();
+
   // keep related state in sync
   apply_swing_mode(this->swing_humidity.active.swing, this->vertical_swing.active);
+  this->vertical_swing.check_activated();
 }
 
 /** Better info than F1 (this reports silent) */
 void DaikinS21::handle_env_fan_mode(const std::span<const uint8_t> payload) {
   this->climate.active.fan = s21_to_fan_mode(payload[0]);
+  this->climate.check_activated();
 }
 
 void DaikinS21::handle_env_inside_temperature(const std::span<const uint8_t> payload) {
