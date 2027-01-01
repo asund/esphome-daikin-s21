@@ -146,6 +146,7 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   // communication state
   void handle_serial_idle();
   void louvre_runtime();
+  void louvre_start_pause_seek();
   void louvre_terminate();
   bool is_free_run() const { return this->get_update_interval() == SCHEDULER_DONT_RUN; }
   void trigger_cycle();
@@ -160,6 +161,7 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   void check_ready_model_detection();
   void check_ready_active_source();
   void check_ready_powerful_source();
+  void check_ready_vertical_setpoint();
   void send_command(std::string_view command, std::span<const uint8_t> payload);
 
   // serial
@@ -182,6 +184,7 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
     ReadyModelDetection,
     ReadyActiveSource,
     ReadyPowerfulSource,
+    ReadyVerticalSetpoint,
     ReadyCount, // just for bitset sizing
   };
   std::bitset<ReadyCount> ready{};

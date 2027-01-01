@@ -82,43 +82,63 @@ class DaikinC10 {
 /**
  * Command states.
  *
- * For values that can be commanded by the user, track the progress of applying the setting.
- * Used to temporarily return the pending value to prevent logic and UI glitches.
+ * For cammands that can be written to the unit, track the progress of applying the setting.
+ * Used to temporarily return the staged value to prevent logic and UI glitches as it takes a moment for Daikin to register the new value.
  * @tparam T the type of the setting value sent in a command
  */
 template<typename T>
 class CommandState {
-  static constexpr uint8_t Active = std::numeric_limits<uint8_t>::min();
-  static constexpr uint8_t Staged = std::numeric_limits<uint8_t>::max();
+  static constexpr auto Active = std::numeric_limits<uint8_t>::min();
+  static constexpr auto Staged = std::numeric_limits<uint8_t>::max();
   uint8_t state{Active};
 
+  constexpr bool is_staged() const { return this->state == Staged; }                              /**< The staged value should be sent to the unit */
+  constexpr bool is_pending() const { return (is_active() == false) && (is_staged() == false); }  /**< The command has been written and is being confirmed */
+
  public:
-  // command state tracking
-  constexpr bool staged() const { return this->state == Staged; } // the pending value should be sent to the unit
+  T staged{};
+  T active{};
+
+  constexpr bool is_active() const { return this->state == Active; }                              /**< The live value from the unit is reported */
+
   constexpr void reset() {
     this->state = Active;
-    this->pending = this->active;
+    this->staged = this->active;
   }
+
+  /**
+   * Set a command as pending for a period of time.
+   *
+   * @param cycle_interval_ms the complete command cycle period
+   * @param timeout_ms the number of milliseconds to confirm the command for, internally converted to cycle periods
+   */
   constexpr void set_confirm_ms(const uint32_t cycle_interval_ms, const uint32_t timeout_ms = 1000) {
     this->state = std::min(static_cast<int>(timeout_ms / cycle_interval_ms) + 2, Staged - 1); // +2 for truncation and short first cycle
   }
 
-  // values
-  T pending{};
-  T active{};
+  /** Get the externally visible value, including staged and pending commands. */
+  constexpr const T& value() const { return this->is_active() ? this->active : this->staged; }
 
-  constexpr const T& value() const { return (this->state == Active) ? this->active : this->pending; }
-  constexpr void stage(const T& value) {
-    this->pending = value;
+  /** Stage a command write. */
+  constexpr void set_staged(const T& value) {
+    this->staged = value;
     this->state = Staged;
   }
-  constexpr void check_confirm() {
-    if ((this->state != Active) && (this->staged() == false)) {
-      if (this->pending == this->active) {
-        this->state = Active;
-      } else {
-        this->state--;
-      }
+
+  /** Return a pointer to the staged command, nullptr if no command to send. */
+  constexpr const T* get_staged() { return this->is_staged() ? &(this->staged) : nullptr; }
+
+  /** Clears the pending state if the active and pending values match. */
+  constexpr void check_activated() {
+    if (this->is_pending() && (this->staged == this->active)) {
+      this->state = Active;
+    }
+  }
+
+  /** Called once per cycle to decrement the pending cycle count. When it clears the command has timed out and the active value will be returned. */
+  constexpr void check_pending_timeout() {
+    if (this->is_pending()) {
+      this->state--;
     }
   }
 };
@@ -279,7 +299,6 @@ struct LouvreState {
   bool command_support{};         /**< Support for the direct vertical swing mode command, captured on startup. */
   // saved state to reapply
   bool horizontal_swing{};        /**< Horizontal swing should be (re)enabled when done in setpoint command mode. */
-  bool angle_query{};             /**< Angle query was enabled already. */
   bool angle_setpoint_query{};    /**< Angle setpoint query was enabled already. */
 };
 
@@ -355,7 +374,6 @@ enum ReadoutRequest : uint8_t {
   ReadoutTemperatureOutside,
   ReadoutTemperatureLiquid,
   ReadoutFanSpeed,
-  ReadoutSwingAngle,
   ReadoutCompressorFrequency,
   ReadoutHumidity,
   ReadoutDemand,
@@ -370,6 +388,7 @@ enum ReadoutRequest : uint8_t {
   // select
   ReadoutVerticalSwingMode,
   // multiple components
+  ReadoutSwingAngle,
   ReadoutPowerful,
   ReadoutSwingHumidty,
   ReadoutSpecialModes,
