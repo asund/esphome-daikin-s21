@@ -34,8 +34,8 @@ constexpr uint32_t rx_timout_period_ms{250};     // waiting for a response from 
 template <typename T, const auto &encoding_table>
 constexpr T encoding_to_enum(const uint8_t encoding) {
   const auto iter = std::ranges::find(encoding_table, encoding);
-  if (iter != std::ranges::end(encoding_table)) {
-    return static_cast<T>(std::ranges::distance(std::begin(encoding_table), iter));
+  if (iter != encoding_table.end()) {
+    return static_cast<T>(std::ranges::distance(encoding_table.begin(), iter));
   }
   return static_cast<T>(0);
 }
@@ -97,8 +97,8 @@ constexpr climate::ClimateMode s21_to_climate_mode(const uint8_t mode) {
 
 constexpr DaikinFanMode s21_to_fan_mode(const uint8_t mode) {
   const auto iter = std::ranges::find(supported_daikin_fan_modes, mode, [](const auto &elem){ return std::get<uint8_t>(elem); });
-  if (iter != std::ranges::end(supported_daikin_fan_modes)) {
-    return static_cast<DaikinFanMode>(std::ranges::distance(std::begin(supported_daikin_fan_modes), iter));
+  if (iter != supported_daikin_fan_modes.end()) {
+    return static_cast<DaikinFanMode>(std::ranges::distance(supported_daikin_fan_modes.begin(), iter));
   }
   return DaikinFanAuto;
 }
@@ -662,13 +662,14 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
 void DaikinS21::add_debug_query(std::string_view query_str) {
   const auto iter = std::ranges::find(this->queries, query_str, DaikinQueryState::GetCommand);
   if (iter == this->queries.end()) {
+    // allocate a generic backing parameters structure for the query
     const auto params = new (std::nothrow) DaikinQueryParams(query_str, ReadoutBasic, Protocol0, false, 0, nullptr);
-    if (params) {
+    if (params != nullptr) {
       auto &query = this->queries.emplace_back(*params);  // add unknown query
-      query.is_debug = true;
+      query.debug = true;
     }
   } else {
-    iter->is_debug = true;  // could exist but not enabled during init
+    iter->debug = true;  // could exist but not enabled during init
   }
 }
 

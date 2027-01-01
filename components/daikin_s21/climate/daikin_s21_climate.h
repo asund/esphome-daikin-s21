@@ -24,8 +24,8 @@ inline constexpr std::array<const char *, DaikinPresetCount> daikin_preset_strin
 
 constexpr DaikinPreset stringref_to_daikin_preset(const StringRef preset) {
   const auto iter = std::ranges::find(daikin_preset_strings, preset, [](const auto &elem){ return static_cast<StringRef>(elem); });
-  if (iter != std::ranges::end(daikin_preset_strings)) {
-    return static_cast<DaikinPreset>(std::ranges::distance(std::begin(daikin_preset_strings), iter));
+  if (iter != daikin_preset_strings.end()) {
+    return static_cast<DaikinPreset>(std::ranges::distance(daikin_preset_strings.begin(), iter));
   }
   return DaikinPresetNone;
 }

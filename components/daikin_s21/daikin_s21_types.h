@@ -204,8 +204,8 @@ constexpr const char * daikin_fan_mode_to_cstr(const DaikinFanMode mode) {
 
 constexpr DaikinFanMode stringref_to_daikin_fan_mode(const StringRef mode) {
   const auto iter = std::ranges::find(supported_daikin_fan_modes, mode, [](const auto &elem){ return static_cast<StringRef>(std::get<const char *>(elem)); });
-  if (iter != std::ranges::end(supported_daikin_fan_modes)) {
-    return static_cast<DaikinFanMode>(std::ranges::distance(std::begin(supported_daikin_fan_modes), iter));
+  if (iter != supported_daikin_fan_modes.end()) {
+    return static_cast<DaikinFanMode>(std::ranges::distance(supported_daikin_fan_modes.begin(), iter));
   }
   return DaikinFanAuto;
 }
@@ -330,10 +330,10 @@ enum PowerfulSource : uint8_t {
 class DaikinUnitState {
  public:
   constexpr DaikinUnitState(const uint8_t value = 0U) : raw(value) {}
-  constexpr bool powerful() const { return (this->raw & 0x1) != 0; }
-  constexpr bool defrost() const { return (this->raw & 0x2) != 0; }
-  constexpr bool active() const { return (this->raw & 0x4) != 0; }
-  constexpr bool online() const { return (this->raw & 0x8) != 0; }
+  constexpr bool powerful() const { return this->raw & 0x1; }
+  constexpr bool defrost() const { return this->raw & 0x2; }
+  constexpr bool active() const { return this->raw & 0x4; }
+  constexpr bool online() const { return this->raw & 0x8; }
   uint8_t raw{};
 };
 
@@ -345,11 +345,11 @@ class DaikinSystemState {
   constexpr DaikinSystemState(const uint8_t value = 0U) : raw(value) {}
   // this unit:
   constexpr bool idle() const { return (this->raw & 0x0F) == 0; } // just this unit
-  constexpr bool locked() const { return (this->raw & 0x01) != 0; }
-  constexpr bool active() const { return (this->raw & 0x04) != 0; } // shadows unit state
-  constexpr bool defrost() const { return (this->raw & 0x08) != 0; }  // shadows unit state
+  constexpr bool locked() const { return this->raw & 0x01; }
+  constexpr bool active() const { return this->raw & 0x04; } // shadows unit state
+  constexpr bool defrost() const { return this->raw & 0x08; }  // shadows unit state
   // other units:
-  constexpr bool multizone_online() const { return (this->raw & 0x20) != 0; }
+  constexpr bool multizone_online() const { return this->raw & 0x20; }
   uint8_t raw{};
 };
 
