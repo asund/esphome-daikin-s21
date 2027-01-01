@@ -623,14 +623,11 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
       if (this->louvres.enabled == false) {
         this->louvres.horizontal_swing = is_horizontal_active(climate_swing);
       }
-      // both paths use the angle query
-      auto& angle_query = this->get_query(QueryEnvVerticalSwingAngle);
+      // save current state when enabling to restore when done
       auto& angle_setpoint_query = this->get_query(QueryEnvVerticalSwingAngleSetpoint);
-      if (this->louvres.enabled == false) { // save current states when enabling to restore when done
-        this->louvres.angle_query = angle_query.enabled;
+      if (this->louvres.enabled == false) {
         this->louvres.angle_setpoint_query = angle_setpoint_query.enabled;
       }
-      angle_query.enabled = true;
       // start seeking
       if (this->louvres.command_support) {
         // command mode also uses the angle setpoint query
@@ -1149,8 +1146,7 @@ void DaikinS21::louvre_runtime() {
       this->louvres.mode = this->vertical_swing.active;
       this->louvres.enabled = true;
       // previous horizontal state captured during readout
-      this->louvres.angle_query = true; // don't touch whatever's configured on termination
-      this->louvres.angle_setpoint_query = true;
+      this->louvres.angle_setpoint_query = true;  // don't touch whatever's configured on termination
       this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::CommandTimeoutMs;
     }
   }
@@ -1196,10 +1192,7 @@ void DaikinS21::louvre_start_pause_seek() {
 void DaikinS21::louvre_terminate() {
   if (this->louvres.enabled) {
     this->louvres.enabled = false;
-    // disable queries if they weren't previously enabled
-    if (this->louvres.angle_query == false) {
-      this->get_query(QueryEnvVerticalSwingAngle).enabled = false;
-    }
+    // disable query if it wasn't previously enabled
     if (this->louvres.angle_setpoint_query == false) {
       this->get_query(QueryEnvVerticalSwingAngleSetpoint).enabled = false;
     }

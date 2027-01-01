@@ -299,7 +299,6 @@ struct LouvreState {
   bool command_support{};         /**< Support for the direct vertical swing mode command, captured on startup. */
   // saved state to reapply
   bool horizontal_swing{};        /**< Horizontal swing should be (re)enabled when done in setpoint command mode. */
-  bool angle_query{};             /**< Angle query was enabled already. */
   bool angle_setpoint_query{};    /**< Angle setpoint query was enabled already. */
 };
 
@@ -375,7 +374,6 @@ enum ReadoutRequest : uint8_t {
   ReadoutTemperatureOutside,
   ReadoutTemperatureLiquid,
   ReadoutFanSpeed,
-  ReadoutSwingAngle,
   ReadoutCompressorFrequency,
   ReadoutHumidity,
   ReadoutDemand,
@@ -390,6 +388,7 @@ enum ReadoutRequest : uint8_t {
   // select
   ReadoutVerticalSwingMode,
   // multiple components
+  ReadoutSwingAngle,
   ReadoutPowerful,
   ReadoutSwingHumidty,
   ReadoutSpecialModes,

@@ -44,8 +44,9 @@ class DaikinS21Select final : public Component,
 
   void set_vertical_swing_select(DaikinS21SelectVerticalSwing * const vertical_swing_select) {
     this->vertical_swing_select_ = vertical_swing_select;
-    this->get_parent()->request_readout(ReadoutSwingHumidty);
     this->get_parent()->request_readout(ReadoutVerticalSwingMode);
+    this->get_parent()->request_readout(ReadoutSwingAngle);
+    this->get_parent()->request_readout(ReadoutSwingHumidty);
   }
 
  protected:
