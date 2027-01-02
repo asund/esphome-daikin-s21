@@ -190,12 +190,14 @@ class DaikinS21 final : public PollingComponent, public uart::UARTDevice {
   std::bitset<ReadyCount> ready{};
   ReadoutRequests readout_requests{1<<ReadoutBasic};
   std::string_view current_command{};
-  std::vector<DaikinQueryState> queries{}; // pool of possible queries, can't be touched during a query cycle
+  std::vector<DaikinQueryState> queries{}; // pool of possible queries, finalized after setup for iterator stability
+  decltype(queries)::iterator next_query{queries.begin()};    // next query in the current scan, valid for lifetime of query cycle
   decltype(queries)::iterator active_query{queries.begin()};  // current active query, valid for lifetime of query cycle
   uint32_t cycle_time_start_ms{};
   uint32_t cycle_time_ms{};
   bool cycle_triggered{};
   bool cycle_active{};
+  bool priority_phase{};
 
   // combined states
   LouvreState louvres{};

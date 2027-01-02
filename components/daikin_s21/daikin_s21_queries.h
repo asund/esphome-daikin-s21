@@ -49,9 +49,11 @@ class DaikinQueryState {
 
   // filter binary predicates
   static constexpr bool IsEnabled(const DaikinQueryState &query) { return query.enabled; }
-  static constexpr bool IsAckedStatic(const DaikinQueryState &query) { return query.success() && query.params.is_static; }
+  static constexpr bool IsAckedStatic(const DaikinQueryState &query) { return query.success() && (query.params.is_static != 0); }
   static constexpr bool IsFailed(const DaikinQueryState &query) { return query.failed(); }
-  static constexpr bool IsDebug(const DaikinQueryState &query) { return query.is_debug; }
+  static constexpr bool IsDebug(const DaikinQueryState &query) { return query.debug; }
+  static constexpr bool IsEnabledHighPriority(const DaikinQueryState &query) { return IsEnabled(query) && (query.priority != 0); }
+  static constexpr bool IsEnabledLowPriority(const DaikinQueryState &query) { return IsEnabled(query) && (query.priority == 0); }
 
   // command fetching projection for std::ranges use
   static constexpr std::string_view GetCommand(const DaikinQueryState &query) { return query.params.command; }
@@ -85,7 +87,8 @@ class DaikinQueryState {
   uint8_t naks :2{};
  public:
   uint8_t enabled :1{};
-  uint8_t is_debug :1{};
+  uint8_t debug :1{};
+  uint8_t priority :1{};
 };
 
 } // namespace esphome::daikin_s21

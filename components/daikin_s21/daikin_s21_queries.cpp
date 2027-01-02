@@ -46,6 +46,7 @@ void DaikinQueryState::clear() {
   this->set_value(unscheduled_value);
   this->naks = 0;
   this->acked = false;
+  this->priority = false;
 }
 
 /**
