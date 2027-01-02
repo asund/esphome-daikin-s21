@@ -284,21 +284,20 @@ using VerticalAngleSetpoints = std::array<uint8_t, (DaikinVerticalSwingBottom - 
  * - Swing On
  * - Stopped at a discrete setpoint
  * - Seeking to a discrete setpoint
- * - Comfort mode (todo)
+ * - Comfort mode (todo #184)
  */
 struct LouvreState {
-  static constexpr uint32_t PauseTimeoutMs{60*1000};
-  static constexpr uint8_t PauseTolerance{5};
+  static constexpr uint32_t PauseTimeoutMs{45*1000};
   static constexpr uint32_t CommandTimeoutMs{PauseTimeoutMs / 2};  // TODO hopefully temporary pending user feedback
-  static constexpr uint8_t CommandTolerance{2};
+  static constexpr uint8_t AngleTolerance{2};
 
   uint32_t timeout_ms{};          /**< Expiry timeout */
-  int16_t pause_setpoint{};       /**< Angle setpoint used in swing paused mode. */
+  int16_t pause_setpoint{};       /**< Angle setpoint used for the emulated seek pause method. */
   DaikinVerticalSwingMode mode{}; /**< The external vertical swing mode */
   bool enabled{};                 /**< Angle control is active. */
-  bool command_support{};         /**< Support for the direct vertical swing mode command, captured on startup. */
+  bool command_support{};         /**< Support for the direct vertical swing mode command, basic support captured on startup and revised if it doesn't support setpoints when used. */
   // saved state to reapply
-  bool horizontal_swing{};        /**< Horizontal swing should be (re)enabled when done in setpoint command mode. */
+  bool horizontal_swing{};        /**< Horizontal swing should be (re)enabled when done in setpoint command method. */
   bool angle_setpoint_query{};    /**< Angle setpoint query was enabled already. */
 };
 

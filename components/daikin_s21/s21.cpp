@@ -611,7 +611,7 @@ void DaikinS21::set_vertical_swing_mode(const DaikinVerticalSwingMode swing) {
     this->louvres.mode = swing;
     // handle the request
     if ((swing == DaikinVerticalSwingOff) || (swing == DaikinVerticalSwingOn)) {
-      // A binary selection has no fixed position to reach so end any running emulated seek first
+      // A binary selection has no fixed position to reach so end any running setpoint seek first
       this->louvre_terminate();
       // Delegate to the regular swing mode command
       apply_vertical_swing_mode(swing, climate_swing);
@@ -978,8 +978,20 @@ void DaikinS21::handle_serial_result(const SerialResult result) {
       this->cycle_active = false;
       this->defer([this](){ this->trigger_cycle(); });
     } else {
-      // advance to next query
-      this->active_query = std::ranges::find_if(this->active_query + 1, this->queries.end(), DaikinQueryState::IsEnabled);
+      // select the next query
+      // find the next remaining high priority query. if not in the priority phase search all of them for one
+      const bool was_priority = this->priority_phase;
+      this->active_query = std::ranges::find_if(this->priority_phase ? (this->active_query + 1) : this->queries.begin(), this->queries.end(), DaikinQueryState::IsEnabledHighPriority);
+      this->priority_phase = (this->active_query != this->queries.end());
+      // find the next low priority query if no high priority query found
+      if (this->priority_phase == false) {
+        // if the current query wasn't a priority we're done with this subcycle, advance to the next one
+        if (was_priority == false) {
+          this->next_query = std::ranges::find_if(this->next_query + 1, this->queries.end(), DaikinQueryState::IsEnabledLowPriority);
+        }
+        // use the reqular priority query next time
+        this->active_query = this->next_query;
+      }
     }
   }
 }
@@ -1138,7 +1150,7 @@ void DaikinS21::louvre_runtime() {
       }
       this->louvre_terminate();
     } else if (this->louvres.command_support == is_vertical_active(this->get_swing_mode())) {
-      // override vertical control if swing being enabled in command mode or disabled in swing pause mode
+      // override vertical control if swing being enabled for the command method or disabled for the emulated pause seek method
       this->louvre_terminate();
     }
   } else {
@@ -1156,11 +1168,11 @@ void DaikinS21::louvre_runtime() {
       this->louvres.mode = this->vertical_swing.value();  // report vertical swing setpoint sensor directly if supported by command
     } else if (is_vertical_active(this->get_swing_mode())) {  // vertical swing sensor is applied to regular swing
       this->louvres.mode = DaikinVerticalSwingOn;
-    } else if ((this->louvres.command_support == false) && is_vertical_setpoint_action(this->action_reported)) {  // attempt to recover setpoint if swing pause
+    } else if ((this->louvres.command_support == false) && is_vertical_setpoint_action(this->action_reported)) {  // attempt to recover setpoint when emulated pause seek
       // find the closest setpoint for the current range, then see if it's close enough to the current angle
       auto &setpoints = this->angle_setpoints.get(this->action_reported);
       auto closest = std::ranges::min_element(setpoints, {}, [this](const auto &setpoint){ return std::abs((this->vertical_angle / this->angle_scale) - setpoint); });  // don't have to search them all, but it's only 5
-      if (std::abs((this->vertical_angle / this->angle_scale) - *closest) <= LouvreState::PauseTolerance) {
+      if (std::abs((this->vertical_angle / this->angle_scale) - *closest) <= LouvreState::AngleTolerance) {
         this->louvres.mode = static_cast<DaikinVerticalSwingMode>(DaikinVerticalSwingTop + std::ranges::distance(setpoints.begin(), closest));
       } else {
         this->louvres.mode = DaikinVerticalSwingOff;  // not at a setpoint
@@ -1181,6 +1193,7 @@ void DaikinS21::louvre_runtime() {
  */
 void DaikinS21::louvre_start_pause_seek() {
   ESP_LOGD(TAG, "Vertical setpoint control set to %" PRId16 "°", this->louvres.pause_setpoint);
+  this->get_query(QueryEnvVerticalSwingAngle).priority = 1;
   this->set_swing_mode(this->louvres.horizontal_swing ? climate::CLIMATE_SWING_BOTH : climate::CLIMATE_SWING_VERTICAL);
   this->louvres.timeout_ms = App.get_loop_component_start_time() + LouvreState::PauseTimeoutMs;
 }
@@ -1193,6 +1206,7 @@ void DaikinS21::louvre_start_pause_seek() {
 void DaikinS21::louvre_terminate() {
   if (this->louvres.enabled) {
     this->louvres.enabled = false;
+    this->get_query(QueryEnvVerticalSwingAngle).priority = 0;
     // disable query if it wasn't previously enabled
     if (this->louvres.angle_setpoint_query == false) {
       this->get_query(QueryEnvVerticalSwingAngleSetpoint).enabled = false;
@@ -1203,7 +1217,7 @@ void DaikinS21::louvre_terminate() {
       // apply pended horizontal swing in setpoint command mode
       climate_swing = this->louvres.horizontal_swing ? climate::CLIMATE_SWING_HORIZONTAL : climate::CLIMATE_SWING_OFF;
     } else {
-      // disable vertical component in swing pause mode
+      // disable vertical component when using the emulated pause seek method
       apply_vertical_swing_mode(DaikinVerticalSwingOff, climate_swing);
     }
     this->set_swing_mode(climate_swing);
@@ -1231,7 +1245,13 @@ void DaikinS21::start_cycle() {
   this->cycle_active = true;
   this->cycle_triggered = this->is_free_run();
   this->cycle_time_start_ms = App.get_loop_component_start_time();
-  this->active_query = std::ranges::find_if(this->queries, DaikinQueryState::IsEnabled);
+  // select the next and active queries
+  this->next_query = std::ranges::find_if(this->queries, DaikinQueryState::IsEnabledLowPriority);
+  this->active_query = std::ranges::find_if(this->queries, DaikinQueryState::IsEnabledHighPriority);
+  this->priority_phase = (this->active_query != this->queries.end());
+  if (this->priority_phase == false) {
+    this->active_query = this->next_query;  // no priority queries
+  }
   this->send_frame(this->active_query->params.command);
 }
 
@@ -1668,7 +1688,7 @@ void DaikinS21::handle_state_vertical_swing_mode(const std::span<const uint8_t> 
   if (this->louvres.enabled) {
     // setpoint command will have been issued to the unit, see if it was accepted
     if (this->louvres.command_support && this->vertical_swing.is_active() && (is_vertical_setpoint(this->vertical_swing.active) == false)) {
-      // the setpoint command wasn't taken, fall back to the pause method
+      // the setpoint command wasn't taken, fall back to the emulated pause seek method
       this->louvres.command_support = false;  // skip this on further readouts and use seek immediately next time
       louvre_start_pause_seek();
     }
@@ -1787,9 +1807,10 @@ void DaikinS21::handle_env_vertical_swing_angle(const std::span<const uint8_t> p
   this->vertical_angle = bytes_to_num(payload);
   // reduce latency by servicing the swing angle state machine as soon as there's a new measurement
   if (this->louvres.enabled) {
-    if (this->louvres.command_support ?
-        ((std::abs(this->vertical_angle - this->vertical_angle_setpoint) / this->angle_scale) <= LouvreState::CommandTolerance) :
-        (std::abs((this->vertical_angle / this->angle_scale) - this->louvres.pause_setpoint) <= LouvreState::PauseTolerance)) {
+    const auto diff = this->louvres.command_support ?
+        (std::abs(this->vertical_angle - this->vertical_angle_setpoint) / this->angle_scale) :
+        std::abs((this->vertical_angle / this->angle_scale) - this->louvres.pause_setpoint);
+    if (diff <= LouvreState::AngleTolerance) {
       ESP_LOGD(TAG, "Vertical setpoint control successful, terminating at %" PRId16 "°", this->vertical_angle / this->angle_scale);
       this->louvre_terminate();
     }
